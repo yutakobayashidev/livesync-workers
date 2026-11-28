@@ -58,7 +58,8 @@ Obsidian ──LiveSync──▶ VaultDO
 
 - 置き場所: 既存の `livesync-workers` Worker の `scheduled` ハンドラ。`worker/publish/` に置き、`packages/` は変えない。
 - 入力: `VaultDO` の `_changes`。`VaultDO` は全リクエストを `withExclusive` で直列に処理するので、1 回の件数とバイト数を小さく制限し、残りは次の Cron に回す。
-- 公開判定: `visibility` を最優先し、無ければ `publish: true`（`published: true`）だけを `public`、それ以外を `private` とする。最初は `public` と `private` の二値で始め、`unlisted`（一覧・フィード・バックリンクに出さず `noindex`）を足せるスキーマにする。
+- 公開判定: `visibility` を最優先し、無ければ `publish: true`（`published: true`）だけを `public`、それ以外を `private` とする。最初は `public` と `private` の二値で始め、`unlisted`（一覧・フィード・バックリンクに出さず `noindex`）と `draft` を足せるスキーマにする。
+- `draft` の段階: 保存がそのまま公開につながる設計なので、書きかけに `publish: true` を入れると 1〜2 分後には未完成版が出る。完成まで `publish: true` を書かない運用でも防げるが、本番と同じ見た目で確かめたいときのために `visibility: draft` を用意する。builder は `draft` のページを公開用の `pages/` ではなく `preview/` に書き出し、site Worker は `/_preview/*` で Cloudflare Access を通った本人にだけ返す（4.1 のメモ）。`preview/` の応答はキャッシュしない。
 - 出力（`garden-site`）:
   - `pages/<slug>.json`: 公開用の投影から作った HTML 断片、タイトル、日付、抜粋、外向きリンク、バックリンク、限定ブロックの ID 一覧、`_rev` のハッシュ。ページの描画に要る派生情報はここに焼き込み、site Worker が描画時に manifest を読まなくて済むようにする
   - `pages/<slug>.md`: 公開用の投影の Markdown（エージェント向け、後述）
@@ -71,15 +72,15 @@ Obsidian ──LiveSync──▶ VaultDO
 - 公開集合の外を参照させない規則（1 章の規則 1）は、限定ブロックの中身にも適用する。閲覧権のある人にも、非公開ノートの埋め込みは見せない。
 - 安全装置:
   - DO の作り直しの検出: `_local/publish-builder` に epoch を書き、消えていたら全件再構築する（`instance_start_time` は常に `"0"` で使えない）。update_seq が checkpoint より小さい場合も全件再構築する。
-  - 非公開化は常に即時に反映する（fail-closed）: frontmatter の `visibility` や `publish` を明示的に変えた場合は、件数に関係なく、その実行で成果物を消して purge する。本人が隠したいページを、承認待ちの間も公開し続けてはいけない。
-  - 大量削除の保留は「文書が消えた」場合に限る: 削除（`_deleted`）や、照合でノートが見つからない場合だけを数える。1 回で公開ページの 10% 以上、かつ 5 件以上を消すことになる場合は、その分の削除を保留して管理画面で警告し、承認を待つ（garden.ooo の「1 割が消える」事故と同じ型を防ぐ）。ページ数が少ないうちに 1〜2 件の削除で止まらないよう、絶対数の下限を併用する。
+  - 配信の停止は常に即時（fail-closed）: frontmatter の `visibility` や `publish` を変えた場合も、ノートを削除した場合（`_deleted`、照合で見つからない場合）も、件数に関係なく、その実行で配信を止めて purge する。「公開すべきでなかったからノートごと消した」ときに、承認待ちの間も公開し続けてはいけない。止めたページには、非公開化と削除を区別せず 404 を返す。410 は「以前は存在した」ことを示してしまう。
+  - 大量削除の保留は「成果物を消すこと」だけを保留する: 削除で配信を止めたページが 1 回で公開ページの 10% 以上、かつ 5 件以上になる場合は、R2 の成果物を消さずに `tombstone/` に移して残し、管理画面で警告する。承認すれば成果物を消し、誤りなら元に戻して配信を再開する。garden.ooo の「1 割が消える」事故はサイトが壊れる種類の被害で、漏洩ではない。配信を止めたうえで戻せるようにしておけば、漏洩を防ぐことと事故から戻ることを両立できる。ページ数が少ないうちに 1〜2 件の削除で止まらないよう、絶対数の下限を併用する。frontmatter による非公開化は本人の明示的な操作なので、保留せずに成果物も消す。
   - 1 日 1 回の全件照合: `listNoteStats` と manifest を突き合わせる。あわせて、公開ページから参照されなくなった `assets/*` と、元のブロックやページが無くなった `gated/*` を消し、該当のタグを purge する。非公開化したページの `gated/<slug>/*` は、照合を待たずに非公開化と同じ実行で消す。
-  - 変換規則やテーマの変更時はバージョン番号を上げて全件再構築する（既存の `CURRENT_INDEX_VERSION` と同じ型）。
+  - 変換規則やテーマの変更時はバージョン番号を上げて全件再構築する（既存の `CURRENT_INDEX_VERSION` と同じ型）。テーマの変更は site Worker のデプロイを伴い、Worker のバージョンがキャッシュキーに入るので、キャッシュは自動で空になる。変換規則だけを変えた場合は site Worker が変わらないので、全件再構築の最後に `all` タグを 1 回 purge する。
 
 ### 3.2 site Worker
 
 - binding は `garden-site`（読み取り）、閲覧権の D1、通知用 DO だけ。`VaultDO`、`garden`（`fts/` に非公開ノートを含む全文索引がある）、`OAUTH_KV`、Vectorize は持たせない。
-- 公開ページ: `pages/<slug>.json` だけからレイアウトを組み立てて返す。`Cache-Control: public, max-age=…, stale-while-revalidate=…` と `Cache-Tag: page:<slug>` を付け、Workers Cache で受ける。サイト全体の一覧に依存するページ（トップ、タグ一覧、フィード）にだけ `nav` タグを付ける。全ページに共通のタグは付けない。1 ページの更新で全ページのキャッシュが消えるからである。
+- 公開ページ: `pages/<slug>.json` だけからレイアウトを組み立てて返す。`Cache-Control: public, max-age=…, stale-while-revalidate=…` と `Cache-Tag: page:<slug>` を付け、Workers Cache で受ける。サイト全体の一覧に依存するページ（トップ、タグ一覧、フィード）にだけ `nav` タグを付ける。全ページ共通の `all` タグも付けるが、purge するのは全件再構築のときだけにする。個別の更新のたびに全ページ共通のタグを purge すると、1 ページの更新で全ページのキャッシュが消えるからである。ページごとに 100 タグずつ毎分 5 回 purge するより、`all` の 1 回で済むほうが速い。
 - 無効化: `purge(tags)` を RPC メソッドとして公開し、builder から service binding で呼ぶ。
   - 内容の変更には `invalidate()` ではなく `purge()` を使う。`invalidate()` はエントリーを stale にするだけで削除しない（公式ドキュメント）。stale のエントリーが次のリクエストに返るかどうかはドキュメントに書かれておらず、SWR と組み合わさると古い HTML が返る恐れがある。
   - 1 回の purge で送れるタグ数は、ダッシュボードでは 100 個まで（公式ドキュメント）。API の上限は未確認なので、builder はタグを一定数ごとに分けて送る。
@@ -107,6 +108,7 @@ Obsidian ──LiveSync──▶ VaultDO
 - Cloudflare では、通知用の DO を別に作り、WebSocket Hibernation で接続を持つ。休止中の接続時間は課金されないので、個人サイトの規模ならほぼ無料になる。LiveSync 用の `VaultDO` には載せない（直列処理の待ち行列が増える）。
 - 順序: builder が R2 に書く → site Worker の RPC でキャッシュを purge する → 通知用 DO に「ページ X が変わった」を送る → 閲覧者が再取得する。purge より先に通知すると、古いキャッシュを取りに行ってしまう。
 - 再取得はキャッシュを迂回させる: purge がデータセンター間に行き渡る前に再取得が来る可能性があるので、通知に `_rev` のハッシュを含め、再取得の URL に付ける（例: `?v=<hash>`）。キャッシュキーが変わるので、古いエントリーには当たらない。
+- `v` の正規化: `?v=適当な値` を付ければ誰でもキャッシュを迂回できる。Workers Cache は Worker の手前にあるので、正規化しても site Worker の呼び出し自体は防げない。site Worker は `v` が現在の `_rev` のハッシュと一致しなければ正規の URL にリダイレクトし、適当な `v` ごとにキャッシュのエントリーが増えることと、描画の仕事を防ぐ。迂回されても読まれるのは R2 の小さな JSON だけで、`VaultDO` には届かない。
 - 遅延: Cron は最短 1 分なので、反映は 1〜2 分になる。これ以上速くするには `VaultDO` の書き込み時に builder を起こす仕組みが要り、upstream のパッケージに手を入れることになる。デジタルガーデンでは 1〜2 分で十分と考える。
 
 ### 3.5 既存ツールとのアーキテクチャの違い
@@ -176,7 +178,7 @@ Obsidian ──LiveSync──▶ VaultDO
 
 1. 契約プランを確認し（6 章）、#3 のバックアップを決める。どちらも builder の設計全体の前提になる。
 2. slug とリダイレクトの規則を決める。公開後に変えにくいので、builder を作る前に決める。
-3. builder の最小版: `publish: true` のページを `garden-site` に書き出す。非公開化の即時反映、削除の反映、大量削除の保留を最初から入れる。
+3. builder の最小版: `publish: true` のページを `garden-site` に書き出す。配信の即時停止（非公開化と削除）と、大量削除時の成果物の保留を最初から入れる。
 4. purge の検証: Cron から service binding で呼んだ site Worker の RPC メソッドの中の purge が、fetch でキャッシュしたエントリーに効くかを、最小の検証用 Worker で確かめる。段階的デプロイで複数のバージョンが同時に動いているときに、タグの purge がバージョンをまたいで効くかも確かめる。効かなければ、無効化の経路を組み直す（例: builder から site Worker へ HTTP の fetch で依頼する）。
 5. site Worker の最小版: ページ表示、404、Workers Cache、RPC による purge。
 6. wikilink の解決（公開集合だけ）、バックリンク、画像。
