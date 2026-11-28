@@ -228,7 +228,25 @@ garden.ooo のように、公開ページを見ながら Web で直接編集で�
 - 画像のアップロード（`packages/` へのバイナリ書き込みの追加を含む）: さらに 2〜3 日
 - garden.ooo 並み（WYSIWYG、ページ上での直接編集、リアルタイムの反映）: 数週間
 
-## 8. 出典
+## 8. 今後のアイデア: 同期したら公開される庭
+
+解消したいのは、Obsidian で同期した後に、別途ビルドや公開を操作する手間である。公開対象のノートは同期後に自動で反映する。内部では「同期済み」と「公開済み」を区別し、公開に失敗してもノートの保存は取り消さない。管理画面や認証済み MCP から、公開がどの版まで進んだかを確認できるようにする。以下は Cron 主体の案に対する実験候補であり、採用は未決。
+
+### 参考にした実装
+
+- [pi-durable-cloudflare の Session 実装](https://github.com/earendil-works/pi-durable-cloudflare/blob/main/src/session.ts): DO の SQLite に状態を保存し、alarm で中断した処理を再開する。WebSocket では会話の初期ビューを送り、その後は差分を流す。DO 再起動時にはソケットに保存した情報から購読を復元する。庭では差分同期まで借りず、開いているページの公開版が変わったことだけ通知して再取得させる。
+- [Zero4Racer Drive の発表資料](https://talks.tomohisa.dev/dotnetlab-2026-godot/deck/)の「カスタムペイント審査」: 審査結果で他のプレイヤーへの公開可否が変わる。タグ単位の DO を正本とし、D1 の派生ビューには数秒で反映する。毎分の Cron は照合に使う。審査の取り消しをイベントとして残す発想は、ノートの公開取り消しにも使えるが、履歴に本文を複製する必要はない。
+- [Sekiban DCB の設計](https://github.com/J-Tech-Japan/sekiban-dcb-ts/blob/main/docs/architecture.md): タグ単位の書き込みの確定、Queue への配送、読み取りモデルへの反映を区別する。速い起床通知が失敗しても、永続化した outbox から復旧する。この構成を丸ごと採用する必要はない。こちらでは永続化済みの `_changes` を再処理元とし、起床通知がなくても追いつけるかを試す。
+- [EmDash のルートキャッシュ](https://docs.emdashcms.com/deployment/route-caching/): 公開操作で DB を更新し、影響するルートを失効させ、次のアクセスで Astro が描画する。別のビルドはない。通常の更新と異なり、予約公開ではキャッシュに古い内容が残る場合がある。[キャッシュ失効の実装](https://github.com/emdash-cms/emdash/blob/08803b5/packages/core/src/cache/route-cache.ts)でも、失効失敗を保存失敗にはしない。借りたいのは「書き込みから更新を起動すること」と「描画で参照した対象をキャッシュタグにすること」。Vault の正本を公開 SSR に直接読ませる部分は採らない。
+
+### このリポジトリで試すこと
+
+1. **DO は変更を確定し、公開側を起こすだけ。** 既存の索引用 alarm は既定 1.5 秒を目安に予約されるが、公開の遅延を保証するものではない。書き込み後または alarm から公開処理に起床を知らせ、Markdown 変換と R2 への書き出しは `VaultDO` の外で行う。既存の `fullText` 拡張は組み込み索引を置き換えるため、公開のために転用しない。
+2. **起床通知はヒント、`_changes` と checkpoint で復旧する。** 公開側は小さなバッチで処理し、成果物と公開状態の確定後に checkpoint を進める。同じ変更が再処理されても結果が変わらないようにし、古い処理が新しい公開版を上書きしないようにする。Cron は通知漏れや再起動からの復旧・照合に残す。
+3. **まずキャッシュなしで、同期から公開までを測る。** 公開ページ 1 枚で「同期受理 → 成果物確定 → 別のブラウザで新しい版が見える」の時間を測る。公開取り消し、重複通知、変換中の停止も試す。非公開化は成果物の回収と分け、公開側の判定で配信を止める。共有キャッシュは、取り消し時に旧版を配信しない経路を確認してから足す。
+4. **通知と検索は公開完了を待たせない。** 読者への通知は公開版の確定後に行い、非公開化や削除を読者向けイベントとして配信しない。既存の認証済み MCP と非公開索引は維持する。公開サイトの関連ノート検索を試すなら、公開用の本文から別索引を作り、検索対象を公開集合に限定する。ベクトル化の完了はページ公開の条件にしない。
+
+## 9. 出典
 
 - 比較対象の公式資料: [Obsidian Publish](https://help.obsidian.md/publish/publish)、[Quartz private pages](https://github.com/jackyzha0/quartz/blob/v4/docs/features/private%20pages.md)、[Digital Garden の GardenPageCompiler](https://github.com/oleeskild/obsidian-digital-garden/blob/main/src/compiler/GardenPageCompiler.ts)、[Ghost post-gating.js](https://github.com/TryGhost/Ghost/blob/main/ghost/core/server/api/endpoints/utils/serializers/output/utils/post-gating.js)、[Ghost frontend-caching.js](https://github.com/TryGhost/Ghost/blob/main/ghost/core/frontend/web/middleware/frontend-caching.js)
 - EmDash: [route caching](https://docs.emdashcms.com/deployment/route-caching/)、[object cache](https://docs.emdashcms.com/deployment/object-cache/)、[x402 payments](https://docs.emdashcms.com/guides/x402-payments/)、[#4957](https://github.com/emdash-cms/emdash/issues/4957)、[#5151](https://github.com/emdash-cms/emdash/issues/5151)、[#2435](https://github.com/emdash-cms/emdash/issues/2435)
