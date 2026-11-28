@@ -136,7 +136,7 @@ Obsidian ──LiveSync──▶ VaultDO
 
 #### この構成で手放しているもの
 
-- **ブラウザからの編集**: garden.ooo や EmDash のように、出先のブラウザで直すことはできない。Obsidian のモバイル版で書く前提である。
+- **ブラウザからの編集**: garden.ooo や EmDash のように、出先のブラウザで直すことはできない。Obsidian のモバイル版で書く前提である。今後のアイデアとして 7 章で検討する。
 - **即時反映**: 反映まで 1〜2 分かかる。書いた瞬間に読者の画面が変わる garden.ooo の体験は、リアルタイム通知（3.4）を足すまで得られない。
 - **管理画面の機能**: 予約公開、改訂履歴、共同編集など、EmDash の管理画面にある機能は持たない。改訂履歴は LiveSync のリビジョンと #3 のバックアップに頼る。
 
@@ -194,7 +194,39 @@ Obsidian ──LiveSync──▶ VaultDO
 - slug の決め方とリネーム時のリダイレクト（5 章の段階 2 で決める）。EmDash は slug の変更時に 301 を自動で作り、リダイレクトの連鎖を畳む。garden.ooo は frontmatter に不変の `content_id`（ULID）を持たせてリネームを追跡する。frontmatter はノートと一緒に LiveSync で同期されるので、この fork でも同じ方式を取りやすい。
 - 予約公開（未来の `date`）を扱うか。扱うなら UTC に正規化する（EmDash #2896）。
 
-## 7. 出典
+## 7. 今後のアイデア: Web での編集
+
+garden.ooo のように、公開ページを見ながら Web で直接編集できるようにする。気づいた誤字をその場で直せるだけで、デジタルガーデンの手入れの手間はかなり減る。技術的には可能で、土台の一部はすでにある。
+
+### 7.1 すでにあるもの
+
+- **サーバーから vault に書き込む API**: `Vault.writeNote(path, content, expectedBaseHash)`（`packages/livesync-workers/src/vault/client.ts`）。MCP の `vault:write` スコープが使っている。読んだ時点の本文のハッシュを渡す楽観ロックがあり、その後に別の端末が書き換えていれば `CONFLICT` を返す。Obsidian で書いた変更を Web の編集で上書きする事故を、この仕組みで防げる。
+- **Obsidian に届く経路**: サーバーで書いた内容は `_changes` に載り、LiveSync が各端末に配る。
+- **ログイン**: 管理画面用の `ADMIN_PASSWORD` とセッション。
+
+### 7.2 足りないもの
+
+| 必要なもの | 難しさ | メモ |
+|---|---|---|
+| エディタの画面 | 低い | CodeMirror 6（Obsidian と同じエディタの部品）で Markdown を直接編集するのが最短 |
+| 保存時の衝突の表示 | 低い | `CONFLICT` が返ったら差分を見せる。garden.ooo の「別のセッションがこのページを更新しました」カードと同じ |
+| 保存直後のプレビュー | 低い | builder と同じ変換関数をその場で呼べば、Cron を待たずに見られる |
+| 画像のアップロード | 中 | `Vault` には `readFile` しかなく、バイナリの書き込みが無い。`packages/` への追加が要り、upstream との差分が増える |
+| WYSIWYG やページ上での直接編集 | 高い | garden.ooo の「`?edit` で同じ URL がエディタになる」体験 |
+
+### 7.3 設計上の注意
+
+- **エディタは site Worker に置かない**: site Worker に `VaultDO` の binding を渡さない、という 3.2 の前提が崩れる。エディタは既存の `livesync-workers` Worker の管理画面側（例: `/edit?path=…`）に置き、公開ページには編集画面へのリンクだけを出す。
+- **Web で保存したら即座に公開できる**: エディタと builder は同じ Worker にあるので、保存直後に `ctx.waitUntil` で builder をそのページだけ走らせられる。Web で編集した分は、Cron による 1〜2 分の遅延を消せる。
+- **未確認の点**: E2E テストが確かめているのは「Obsidian で書いた変更がサーバーと他の端末に届く」方向だけで、「サーバーで書いた変更が実際の Obsidian に届く」方向はテストしていない。MCP の書き込みとして公開済みの機能なので動くはずだが、最初に手元の Obsidian で確かめる。
+
+### 7.4 作業量の目安（見積もり）
+
+- 最小版（CodeMirror で編集して保存、衝突の表示、プレビュー、保存直後の公開）: 2〜3 日
+- 画像のアップロード（`packages/` へのバイナリ書き込みの追加を含む）: さらに 2〜3 日
+- garden.ooo 並み（WYSIWYG、ページ上での直接編集、リアルタイムの反映）: 数週間
+
+## 8. 出典
 
 - 比較対象の公式資料: [Obsidian Publish](https://help.obsidian.md/publish/publish)、[Quartz private pages](https://github.com/jackyzha0/quartz/blob/v4/docs/features/private%20pages.md)、[Digital Garden の GardenPageCompiler](https://github.com/oleeskild/obsidian-digital-garden/blob/main/src/compiler/GardenPageCompiler.ts)、[Ghost post-gating.js](https://github.com/TryGhost/Ghost/blob/main/ghost/core/server/api/endpoints/utils/serializers/output/utils/post-gating.js)、[Ghost frontend-caching.js](https://github.com/TryGhost/Ghost/blob/main/ghost/core/frontend/web/middleware/frontend-caching.js)
 - EmDash: [route caching](https://docs.emdashcms.com/deployment/route-caching/)、[object cache](https://docs.emdashcms.com/deployment/object-cache/)、[x402 payments](https://docs.emdashcms.com/guides/x402-payments/)、[#4957](https://github.com/emdash-cms/emdash/issues/4957)、[#5151](https://github.com/emdash-cms/emdash/issues/5151)、[#2435](https://github.com/emdash-cms/emdash/issues/2435)
