@@ -4,7 +4,7 @@ import { PersistentVaultDO, type TestEnv } from "./entry.js";
 const bindings = env as unknown as TestEnv;
 const created: DurableObjectStub[] = [];
 async function fixture(name: string) {
-  const stub = bindings.VAULT_DB.get(bindings.VAULT_DB.idFromName(`${name}:vault`));
+  const stub = bindings.TEST_VAULT_DB.get(bindings.TEST_VAULT_DB.idFromName(`${name}:vault`));
   created.push(stub);
   expect((await stub.fetch("https://db/", {method: "PUT"})).status).toBe(200);
   return stub;

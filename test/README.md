@@ -1,7 +1,7 @@
 # Quality checks
 
 - `npm test`: Node SQLite regressions, protocol, search, auth and MCP tools/list.
-- `npm run test:workers`: actual local workerd, SQLite, R2 and alarms, including failed writes, restart and CAS.
+- `npm run test:workers`: actual local workerd, SQLite, R2 and alarms, including failed writes, restart and CAS. Exercises the real `/mcp` route with modern and legacy Streamable HTTP clients, OAuth, and static-token scope checks.
 - `npm run test:e2e:cli`: pinned official LiveSync CLI against temporary, loopback-only Workers with persistent SQLite/R2. No Cloudflare account or production bindings.
 - `npm run test:e2e:install && npm run test:e2e:plugin`: checksum-pinned Linux Obsidian/plugin downloads.
 - `npm run test:e2e:obsidian`: actual Obsidian sessions; requires a supported sandbox/display and OBSIDIAN_BINARY/OBSIDIAN_CLI. CI runs a separate Ubuntu GUI job. Manual replication covers real plugin integration, not continuous/mobile/background sync.

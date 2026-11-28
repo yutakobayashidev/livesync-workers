@@ -97,6 +97,8 @@ Point the client at `https://<your-worker>.workers.dev/mcp` (Streamable HTTP). I
 
 New MCP OAuth connections have no expiry (access tokens still expire after one hour and are refreshed). Existing connections retain their original expiry until you reconnect.
 
+The endpoint uses stateless Streamable HTTP and does not issue MCP session IDs. Ordinary tool calls from older Streamable HTTP clients are still supported; legacy session replay and standalone SSE streams are not. On upgrade, reconnect if a client tries to resume an old MCP session. The deployment migration removes only the old MCP session objects, not OAuth grants or vault data.
+
 Clients that cannot do OAuth can send `Authorization: Bearer <MCP_STATIC_TOKEN>` instead once you add that secret (`wrangler secret put MCP_STATIC_TOKEN`, or in the dashboard under Settings → Variables and Secrets). The token grants `vault:read` only; add `vault:append` and/or `vault:write` through the `MCP_STATIC_TOKEN_SCOPES` variable. Tools apply the same scope checks as for OAuth grants.
 
 ### MCP note-read response compatibility
@@ -128,7 +130,7 @@ Obsidian ──LiveSync (CouchDB API)──▶ Worker ──▶ VaultDO (Durable
                                                    │ alarm: index changed notes
                                                    ├──▶ Vectorize (Workers AI embeddings)
                                                    └──▶ R2 (full-text index segments)
-MCP client ──OAuth──▶ Worker ──▶ VaultMCP (McpAgent) ──▶ vault client ──▶ VaultDO / Vectorize / R2
+MCP client ──OAuth──▶ Worker (stateless MCP) ──▶ vault client ──▶ VaultDO / Vectorize / R2
 ```
 
 - Longpoll and continuous `_changes` feeds are waited on in the Worker over a hibernatable WebSocket, so the Durable Object sleeps between writes.

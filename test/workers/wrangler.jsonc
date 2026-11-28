@@ -5,6 +5,16 @@
   "compatibility_flags": [
     "nodejs_compat"
   ],
+  "vars": {
+    "SESSION_SECRET": "integration-session-secret",
+    "ADMIN_PASSWORD": "integration-admin-password",
+    "LIVESYNC_PASSWORD": "integration-livesync-password",
+    "MCP_STATIC_TOKEN": "integration-static-token",
+    "SEMANTIC_SEARCH": "off"
+  },
+  "kv_namespaces": [
+    { "binding": "OAUTH_KV", "id": "test-oauth" }
+  ],
   "r2_buckets": [
     {
       "binding": "CONTENT",
@@ -13,17 +23,21 @@
     {
       "binding": "SEARCH",
       "bucket_name": "test-search"
+    },
+    {
+      "binding": "FTS_BUCKET",
+      "bucket_name": "test-app-search"
     }
   ],
   "durable_objects": {
     "bindings": [
       {
-        "name": "VAULT_DB",
+        "name": "TEST_VAULT_DB",
         "class_name": "PersistentVaultDO"
       },
       {
-        "name": "MCP_OBJECT",
-        "class_name": "IntegrationMCP"
+        "name": "VAULT_DB",
+        "class_name": "VaultDO"
       }
     ]
   },
@@ -32,7 +46,7 @@
       "tag": "v1",
       "new_sqlite_classes": [
         "PersistentVaultDO",
-        "IntegrationMCP"
+        "VaultDO"
       ]
     }
   ]

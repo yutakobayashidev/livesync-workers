@@ -1,7 +1,7 @@
 import { AUTH_LOCK_SECONDS, isLockedOut, recordAuthFailure } from "./throttle.js";
 import { readBoundedText, RequestLimitError } from "livesync-workers";
 import { LiveSyncVaultDO, handleLiveSyncRequest } from "livesync-workers";
-import { VAULT_SCOPES, VAULT_SCOPE_DESCRIPTIONS, withMcpSessionIsolation } from "livesync-workers/mcp";
+import { VAULT_SCOPES, VAULT_SCOPE_DESCRIPTIONS } from "livesync-workers/mcp";
 import { createVaultOAuthProvider } from "livesync-workers/oauth";
 import type { Env } from "./env.js";
 import {
@@ -26,9 +26,7 @@ import {
 } from "./auth.js";
 import { listMcpConnections } from "./mcp-connections.js";
 import { loginPage, statusPage } from "./pages.js";
-import { VaultMCP } from "./mcp.js";
-
-export { VaultMCP };
+import { serveVaultMcp, vaultMcpHandler } from "./mcp.js";
 
 export class VaultDO extends LiveSyncVaultDO<Env> {
   protected host() {
@@ -38,11 +36,6 @@ export class VaultDO extends LiveSyncVaultDO<Env> {
     return vaultBindings(this.env);
   }
 }
-
-const mcpHandler = withMcpSessionIsolation<Env>(
-  VaultMCP.serve("/mcp", { binding: "MCP_OBJECT" }) as unknown as ExportedHandler<Env>,
-  "MCP_OBJECT",
-);
 
 const appHandler: ExportedHandler<Env> = {
   async fetch(request, env, ctx) {
@@ -130,7 +123,7 @@ const appHandler: ExportedHandler<Env> = {
 };
 
 const oauthProvider = createVaultOAuthProvider<Env>({
-  apiHandler: mcpHandler as unknown as ExportedHandler<Env>,
+  apiHandler: vaultMcpHandler,
   defaultHandler: appHandler,
   authenticate: async (request, env) =>
     (await isAdmin(request, env)) ? { id: "admin", label: "admin" } : null,
@@ -157,12 +150,7 @@ export default {
       }
       // Static bearer token bypasses OAuth for clients that cannot do it.
       if (url.pathname === "/mcp" && checkStaticToken(env, request)) {
-        // Same principal shape as an OAuth grant, so tools apply the same scope checks.
-        const withProps = {
-          ...ctx,
-          props: { userId: "admin", label: "static-token", scope: staticTokenScopes(env) },
-        };
-        return mcpHandler.fetch(request, env, withProps as unknown as ExecutionContext);
+        return await serveVaultMcp(request, env, ctx, staticTokenScopes(env));
       }
       return await oauthProvider.fetch(
         request,
