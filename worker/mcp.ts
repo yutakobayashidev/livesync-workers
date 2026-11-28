@@ -1,26 +1,42 @@
-import { McpAgent } from "agents/mcp";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { registerVaultTools, vaultInstructions, type VaultScope } from "livesync-workers/mcp";
+import { createMcpHandler } from "agents/mcp/server";
+import { McpServer } from "@modelcontextprotocol/server";
+import { registerVaultToolsWith, vaultInstructions } from "livesync-workers/mcp";
+import { z } from "zod";
 import type { Env } from "./env.js";
 import { vaultFor } from "./host.js";
 import { VERSION } from "./version.js";
 
-export type McpProps = {
+type McpProps = {
   userId: string;
-  label?: string;
   scope: string[];
 };
 
-export class VaultMCP extends McpAgent<Env, unknown, McpProps> {
-  server = new McpServer(
-    { name: "livesync-workers", version: VERSION },
-    { instructions: vaultInstructions() },
-  );
-
-  async init(): Promise<void> {
-    registerVaultTools(this.server, {
-      vault: async () => vaultFor(this.env),
-      hasScope: (scope: VaultScope) => this.props?.scope?.includes(scope) ?? false,
-    });
-  }
+export function serveVaultMcp(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  scopes: readonly string[],
+): Promise<Response> {
+  const handler = createMcpHandler(() => {
+    const server = new McpServer(
+      { name: "livesync-workers", version: VERSION },
+      { instructions: vaultInstructions() },
+    );
+    registerVaultToolsWith(
+      (name, description, schema, run) => server.registerTool(name, { description, inputSchema: z.object(schema) }, run),
+      { vault: async () => vaultFor(env), hasScope: (scope) => scopes.includes(scope) },
+    );
+    return server;
+  }, { allowedOriginHostnames: [new URL(request.url).hostname] });
+  return handler(request, env, ctx);
 }
+
+export const vaultMcpHandler = {
+  async fetch(request, env, ctx) {
+    const principal = (ctx as ExecutionContext & { props?: McpProps }).props;
+    if (!principal?.userId || !Array.isArray(principal.scope)) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+    return serveVaultMcp(request, env, ctx, principal.scope);
+  },
+} satisfies ExportedHandler<Env>;

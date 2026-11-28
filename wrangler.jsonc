@@ -29,9 +29,11 @@
   "durable_objects": {
     "bindings": [
       { "name": "VAULT_DB", "class_name": "VaultDO" },
-      { "name": "MCP_OBJECT", "class_name": "VaultMCP" },
     ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VaultDO", "VaultMCP"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["VaultDO", "VaultMCP"] },
+    { "tag": "v2", "deleted_classes": ["VaultMCP"] },
+  ],
   "observability": { "enabled": true },
 }

@@ -35,7 +35,7 @@ export type VaultInstructionsOptions = {
 };
 
 /**
- * Server-level `instructions` for the MCP `initialize` response. Clients such as
+ * Server-level MCP `instructions` for discovery or legacy initialization. Clients such as
  * Claude Code and Claude.ai put this text in the model's system prompt, so it is the
  * one place a vault owner's `AGENTS.md` can be surfaced before any tool is called.
  *
@@ -65,6 +65,13 @@ function textResult(value: unknown) {
   };
 }
 
+type RegisterVaultTool = <Shape extends Record<string, z.ZodType>>(
+  name: string,
+  description: string,
+  schema: Shape,
+  run: (args: z.output<z.ZodObject<Shape>>) => Promise<ReturnType<typeof textResult>>,
+) => unknown;
+
 function clampLimit(limit: number | undefined, fallback: number, max: number) {
   if (!limit) return fallback;
   return Math.min(Math.max(Math.trunc(limit), 1), max);
@@ -84,6 +91,13 @@ function suggestSimilarPaths(paths: string[], requested: string): string[] {
  * appendToDailyNote, appendToNote (vault:append); writeNote (vault:write).
  */
 export function registerVaultTools(server: McpServer, ctx: VaultToolContext): void {
+  registerVaultToolsWith((name, description, schema, run) => {
+    const inputSchema = z.object(schema);
+    server.registerTool<never, typeof inputSchema>(name, { description, inputSchema }, run);
+  }, ctx);
+}
+
+export function registerVaultToolsWith(tool: RegisterVaultTool, ctx: VaultToolContext): void {
   const label = ctx.vaultLabel ?? "Obsidian";
 
   const requireScope = (scope: VaultScope) => {
@@ -97,7 +111,7 @@ export function registerVaultTools(server: McpServer, ctx: VaultToolContext): vo
     return vault;
   };
 
-  server.tool(
+  tool(
     "listDirectory",
     "List Markdown files and subdirectories directly under a vault-relative directory.",
     {
@@ -113,7 +127,7 @@ export function registerVaultTools(server: McpServer, ctx: VaultToolContext): vo
     },
   );
 
-  server.tool(
+  tool(
     "listNotes",
     "List vault-relative Markdown note paths. Response includes the total count so you can tell when results are truncated.",
     {
@@ -137,7 +151,7 @@ export function registerVaultTools(server: McpServer, ctx: VaultToolContext): vo
     },
   );
 
-  server.tool(
+  tool(
     "listRecentNotes",
     "List Markdown notes sorted by modification time (newest first), with mtime and size.",
     {
@@ -164,7 +178,7 @@ export function registerVaultTools(server: McpServer, ctx: VaultToolContext): vo
     },
   );
 
-  server.tool(
+  tool(
     "readNote",
     "Read a Markdown note by vault-relative path. Returns the note body in text.",
     {
@@ -191,7 +205,7 @@ export function registerVaultTools(server: McpServer, ctx: VaultToolContext): vo
     },
   );
 
-  server.tool(
+  tool(
     "searchNotes",
     `Search indexed ${label} notes semantically.`,
     {
@@ -218,7 +232,7 @@ export function registerVaultTools(server: McpServer, ctx: VaultToolContext): vo
     },
   );
 
-  server.tool(
+  tool(
     "grepNotes",
     `Exact-match full-text search over ${label} notes (substring for Japanese/CJK, whole-word for ASCII). Whitespace-separated phrases are ANDed. Keep queries short (a few words, up to about 60 CJK characters in total). Use searchNotes for semantic queries instead.`,
     {
@@ -252,7 +266,7 @@ export function registerVaultTools(server: McpServer, ctx: VaultToolContext): vo
     },
   );
 
-  server.tool(
+  tool(
     "readDailyNote",
     "Read a daily note by date using Obsidian daily-notes settings when available. Returns the note body in text.",
     {
@@ -274,7 +288,7 @@ export function registerVaultTools(server: McpServer, ctx: VaultToolContext): vo
     },
   );
 
-  server.tool(
+  tool(
     "appendToDailyNote",
     "Append a Markdown block to the end of a daily note (created if missing). Requires the vault:append scope.",
     {
@@ -301,7 +315,7 @@ export function registerVaultTools(server: McpServer, ctx: VaultToolContext): vo
     },
   );
 
-  server.tool(
+  tool(
     "appendToNote",
     "Append a Markdown block to the end of an existing note. Fails with NOT_FOUND when the note does not exist. Requires the vault:append scope.",
     {
@@ -326,7 +340,7 @@ export function registerVaultTools(server: McpServer, ctx: VaultToolContext): vo
     },
   );
 
-  server.tool(
+  tool(
     "writeNote",
     "Create or overwrite a vault note. Overwriting an existing note requires expectedContentHash (the contentHash returned by readNote), which detects concurrent edits. Prefer appendToDailyNote/appendToNote when appending is enough. Requires the vault:write scope.",
     {
@@ -362,7 +376,7 @@ export function registerVaultTools(server: McpServer, ctx: VaultToolContext): vo
     },
   );
 
-  server.tool(
+  tool(
     "vaultStatus",
     "Show vault connection state and search index progress. Useful when other tools fail or search returns nothing.",
     {},

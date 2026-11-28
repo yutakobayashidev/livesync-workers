@@ -4,7 +4,6 @@ export interface Env {
   AUTH_FAILURE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   OAUTH_PROVIDER?: OAuthHelpers;
   VAULT_DB: DurableObjectNamespace;
-  MCP_OBJECT: DurableObjectNamespace;
   OAUTH_KV: KVNamespace;
   FTS_BUCKET: R2Bucket;
   VECTORIZE: VectorizeIndex;
