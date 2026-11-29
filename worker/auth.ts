@@ -19,7 +19,7 @@ export function safeRedirectTarget(raw: string | null, origin: string): string {
   } catch {
     return "/";
   }
-  if (target.origin !== origin) return "/";
+  if (target.origin !== origin || target.pathname.startsWith("//")) return "/";
   return `${target.pathname}${target.search}`;
 }
 
@@ -39,14 +39,54 @@ export function cookieValue(header: string | null, name: string): string | undef
   if (!header) return undefined;
   for (const part of header.split(";")) {
     const [k, ...rest] = part.trim().split("=");
-    if (k === name && rest.length) return decodeURIComponent(rest.join("="));
+    if (k === name && rest.length) {
+      try {
+        return decodeURIComponent(rest.join("="));
+      } catch {
+        return undefined;
+      }
+    }
   }
   return undefined;
 }
 
+export function adminOidcEnabled(env: Env): boolean {
+  return [
+    env.ADMIN_OIDC_ISSUER, env.ADMIN_OIDC_CLIENT_ID, env.ADMIN_OIDC_CLIENT_SECRET,
+    env.ADMIN_OIDC_SUBJECT, env.ADMIN_OIDC_CALLBACK_URL,
+  ].some((value) => value !== undefined);
+}
+
+export function adminOidcConfig(env: Env) {
+  const issuer = env.ADMIN_OIDC_ISSUER;
+  const clientId = env.ADMIN_OIDC_CLIENT_ID;
+  const clientSecret = env.ADMIN_OIDC_CLIENT_SECRET;
+  const subject = env.ADMIN_OIDC_SUBJECT;
+  const callback = env.ADMIN_OIDC_CALLBACK_URL;
+  if (!issuer || !clientId || !clientSecret || !subject || !callback) return null;
+  try {
+    const issuerUrl = new URL(issuer);
+    const callbackUrl = new URL(callback);
+    if ([issuerUrl, callbackUrl].some((url) =>
+      url.protocol !== "https:" || url.username || url.password || url.search || url.hash
+    ) || callbackUrl.pathname !== "/login/callback") return null;
+    return { issuer, issuerUrl, clientId, clientSecret, subject, callbackUrl };
+  } catch {
+    return null;
+  }
+}
+
+function sessionMessage(env: Env, exp: number): string | null {
+  if (!adminOidcEnabled(env)) return `admin:${exp}`;
+  const config = adminOidcConfig(env);
+  return config ? JSON.stringify(["admin-oidc", config.issuer, config.clientId, config.subject, config.callbackUrl.origin, exp]) : null;
+}
+
 export async function createSessionCookie(env: Env): Promise<string> {
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
-  const sig = await hmacHex(requireSecret(env, "SESSION_SECRET"), `admin:${exp}`);
+  const message = sessionMessage(env, exp);
+  if (!message) throw new Error("Admin OIDC is not configured");
+  const sig = await hmacHex(requireSecret(env, "SESSION_SECRET"), message);
   return `${SESSION_COOKIE}=${exp}.${sig}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_SECONDS}`;
 }
 
@@ -59,7 +99,10 @@ export async function isAdmin(request: Request, env: Env): Promise<boolean> {
   const [expRaw, sig] = value.split(".");
   const exp = Number(expRaw);
   if (!Number.isFinite(exp) || exp * 1000 < Date.now() || !sig) return false;
-  const expected = await hmacHex(secret, `admin:${exp}`);
+  if (adminOidcEnabled(env) && new URL(request.url).origin !== adminOidcConfig(env)?.callbackUrl.origin) return false;
+  const message = sessionMessage(env, exp);
+  if (!message) return false;
+  const expected = await hmacHex(secret, message);
   return constantTimeEquals(sig, expected);
 }
 

@@ -16,6 +16,8 @@ import {
 } from "./host.js";
 import type { SetupConfig } from "./setup-uri.js";
 import {
+  adminOidcConfig,
+  adminOidcEnabled,
   checkAdminPassword,
   checkStaticToken,
   staticTokenScopes,
@@ -24,6 +26,7 @@ import {
   isAdmin,
   safeRedirectTarget,
 } from "./auth.js";
+import { clearOidcTransaction, finishAdminOidc, startAdminOidc } from "./admin-oidc.js";
 import { listMcpConnections } from "./mcp-connections.js";
 import { loginPage, statusPage } from "./pages.js";
 import { serveVaultMcp, vaultMcpHandler } from "./mcp.js";
@@ -46,6 +49,11 @@ const appHandler: ExportedHandler<Env> = {
     }
 
     if (url.pathname === "/login") {
+      if (adminOidcEnabled(env)) {
+        return request.method === "GET"
+          ? startAdminOidc(request, env)
+          : new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
+      }
       const next = safeRedirectTarget(url.searchParams.get("next"), url.origin);
       if (request.method === "GET") return loginPage(next);
       if (request.method === "POST") {
@@ -65,10 +73,18 @@ const appHandler: ExportedHandler<Env> = {
       return new Response("Method not allowed", { status: 405 });
     }
 
+    if (url.pathname === "/login/callback" && adminOidcEnabled(env)) {
+      return request.method === "GET"
+        ? finishAdminOidc(request, env)
+        : new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
+    }
+
     if (url.pathname === "/logout" && request.method === "POST") {
+      const headers = new Headers({ Location: "/", "Set-Cookie": clearSessionCookie });
+      if (adminOidcEnabled(env)) headers.append("Set-Cookie", clearOidcTransaction);
       return new Response(null, {
         status: 303,
-        headers: { Location: "/", "Set-Cookie": clearSessionCookie },
+        headers,
       });
     }
 
@@ -76,7 +92,7 @@ const appHandler: ExportedHandler<Env> = {
       const admin = await isAdmin(request, env);
       const configured = {
         livesync: !!secretValue(env, "LIVESYNC_PASSWORD"),
-        admin: !!secretValue(env, "ADMIN_PASSWORD"),
+        ...(adminOidcEnabled(env) ? { oidc: !!adminOidcConfig(env) } : { admin: !!secretValue(env, "ADMIN_PASSWORD") }),
         session: !!secretValue(env, "SESSION_SECRET"),
       };
       const data: Parameters<typeof statusPage>[1] = { origin: url.origin, admin, configured };
