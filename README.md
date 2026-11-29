@@ -105,6 +105,40 @@ Clients that cannot do OAuth can send `Authorization: Bearer <MCP_STATIC_TOKEN>`
 
 `readNote` and `readDailyNote` return the note body under `text` (formerly `content`) in their JSON text result. `path`, `date` (daily notes), and `contentHash` are unchanged. This avoids a ChatGPT issue that can turn JSON text results containing a `content` key into `{}`. Clients that parse the inner JSON must use `text`. The MCP content-block envelope, `writeNote` input, and the Vault API are unchanged.
 
+## Admin sign-in with Pocket ID
+
+Admin password sign-in is the default. To use Pocket ID directly (no Cloudflare
+Access required):
+
+1. In Pocket ID, [create a confidential OIDC client](https://pocket-id.org/docs/setup/connect-an-app)
+   named `livesync-workers`. Enable PKCE and register the exact HTTPS callback,
+   e.g. `https://livesync-workers.yutakobayashi.workers.dev/login/callback`.
+   Restrict the client to an admin group in Pocket ID if one is available.
+2. Set the following Worker variables and secret together. The issuer is
+   the exact `issuer` in the Pocket ID discovery document, not the discovery
+   document URL. The subject is the owner's Pocket ID user ID (the ID token's
+   `sub`), not their username or email.
+
+   | Name | Value |
+   |---|---|
+   | `ADMIN_OIDC_ISSUER` | Pocket ID issuer, e.g. `https://id.yutakobayashi.com` |
+   | `ADMIN_OIDC_CLIENT_ID` | ID of the dedicated client |
+   | `ADMIN_OIDC_SUBJECT` | The single allowed administrator's Pocket ID user ID |
+   | `ADMIN_OIDC_CALLBACK_URL` | The HTTPS callback registered above |
+   | `ADMIN_OIDC_CLIENT_SECRET` | Client secret, set as a Worker **Secret**, not a variable |
+
+3. Open the Worker status page at the callback's origin and select **Sign in as
+   admin**. Also test a new MCP OAuth authorization to verify that Pocket ID
+   redirects back to the existing scope consent page.
+
+Setting any `ADMIN_OIDC_*` value disables password sign-in; an incomplete setup
+does not fall back to the password. Existing password cookies are not accepted in
+OIDC mode. Existing MCP grants and Obsidian sync credentials are unchanged.
+Keep `SESSION_SECRET`: it also signs internal vault requests and MCP consent
+state. The local admin cookie remains valid for up to 12 hours; signing out of
+Pocket ID alone does not clear it. To revert, remove all five `ADMIN_OIDC_*`
+settings and ensure a strong `ADMIN_PASSWORD` is set.
+
 ## Configuration
 
 Variables (in `wrangler.jsonc` `vars`, editable in the dashboard; `keep_vars` is on, so variables added in the dashboard survive deploys):

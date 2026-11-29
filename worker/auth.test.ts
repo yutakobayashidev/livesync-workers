@@ -21,6 +21,7 @@ describe("safeRedirectTarget", () => {
       "/\\\\evil.example",
       "\\/evil.example",
       "/%5Cevil.example/..",
+      "/admin/..//evil.example",
       "javascript:alert(1)",
       "authorize",
     ]) {

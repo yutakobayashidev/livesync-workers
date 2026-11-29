@@ -17,10 +17,15 @@ export interface Env {
   SEMANTIC_SEARCH?: string;
   /** Optional. Extra scopes for MCP_STATIC_TOKEN, e.g. "vault:append,vault:write". */
   MCP_STATIC_TOKEN_SCOPES?: string;
+  ADMIN_OIDC_ISSUER?: string;
+  ADMIN_OIDC_CLIENT_ID?: string;
+  ADMIN_OIDC_SUBJECT?: string;
+  ADMIN_OIDC_CALLBACK_URL?: string;
 
   // Secrets.
   LIVESYNC_PASSWORD?: string;
   ADMIN_PASSWORD?: string;
+  ADMIN_OIDC_CLIENT_SECRET?: string;
   SESSION_SECRET?: string;
   MCP_STATIC_TOKEN?: string;
 }

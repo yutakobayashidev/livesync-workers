@@ -25,7 +25,7 @@ export function loginPage(next: string, error?: string): Response {
 export type StatusPageData = {
   origin: string;
   admin: boolean;
-  configured: { livesync: boolean; admin: boolean; session: boolean };
+  configured: { livesync: boolean; admin?: boolean; oidc?: boolean; session: boolean };
   username?: string;
   dbExists?: boolean;
   index?: VaultIndexStatus | null;
@@ -40,7 +40,7 @@ export function statusPage(env: Env, data: StatusPageData): Response {
     .filter(([, ok]) => !ok)
     .map(
       ([key]) =>
-        ({ livesync: "LIVESYNC_PASSWORD", admin: "ADMIN_PASSWORD", session: "SESSION_SECRET" })[
+        ({ livesync: "LIVESYNC_PASSWORD", admin: "ADMIN_PASSWORD", oidc: "ADMIN_OIDC_*", session: "SESSION_SECRET" })[
           key
         ] ?? key,
     );
