@@ -24,9 +24,7 @@ on:
         default: true
         type: boolean
 
-permissions:
-  contents: read
-  actions: read
+permissions: {}
 
 concurrency:
   group: livesync-e2e-compat-${{ github.event_name }}-${{ github.ref }}
@@ -37,6 +35,9 @@ jobs:
     name: Plan compatibility matrix
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       run_matrix: ${{ steps.plan.outputs.run_matrix }}
       versions: ${{ steps.plan.outputs.versions }}
@@ -62,6 +63,8 @@ jobs:
     name: Official LiveSync CLI (${{ matrix.version }})
     needs: discover
     if: needs.discover.outputs.run_matrix == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -100,6 +103,8 @@ jobs:
     name: Upstream canary (${{ needs.discover.outputs.canary_version }})
     needs: discover
     if: needs.discover.outputs.run_canary == 'true'
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
