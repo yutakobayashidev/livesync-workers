@@ -79,3 +79,88 @@ describe("isSafeUrl", () => {
     (url) => expect(isSafeUrl(url)).toBe(false),
   );
 });
+
+describe("embedded notes", () => {
+  const notes: Record<string, string> = {
+    Other: "---\ntitle: T\n---\n# Top\n\nintro\n\n## Part\n\npart body\n\n### Deeper\n\ndeep\n\n## Next\n\nnext body\n",
+    Loop: "loop start ![[Loop]] loop end\n",
+    Inner: "inner ![[pic.png]]\n",
+    Outer: "outer\n\n![[Inner]]\n",
+  };
+  const seen: Array<[string, string | null]> = [];
+  const resolveEmbed = (target: string, within: string | null) => {
+    seen.push([target, within]);
+    if (target === "pic.png") return { kind: "image" as const, src: `/m/${within}/pic.png` };
+    const source = notes[target];
+    return source === undefined ? null : { kind: "note" as const, id: target, href: `/${target}`, title: target, source };
+  };
+
+  it("shows the embedded note as a block with a link to it", () => {
+    const html = renderHtml("before\n\n![[Other]]\n\nafter\n", { resolveEmbed });
+    expect(html).toContain('<div class="embed" data-embed="note"><p class="embed-title"><a href="/Other">Other</a></p>');
+    expect(html).toContain("part body");
+    expect(html).not.toContain("title: T");
+    expect(html).not.toContain("<p><div");
+  });
+
+  it("shows only the section under the heading asked for", () => {
+    const html = renderHtml("![[Other#part]]\n", { resolveEmbed });
+    expect(html).toContain('href="/Other#part"');
+    expect(html).toContain("part body");
+    expect(html).toContain("deep");
+    expect(html).not.toContain("intro");
+    expect(html).not.toContain("next body");
+  });
+
+  it("shows only the link for a heading the note lacks and for a block reference", () => {
+    for (const source of ["![[Other#Nowhere]]\n", "![[Other#^abc]]\n"]) {
+      const html = renderHtml(source, { resolveEmbed });
+      expect(html).toContain("embed-title");
+      expect(html).not.toContain("intro");
+    }
+  });
+
+  it("shows a note that embeds itself once", () => {
+    const html = renderHtml("![[Loop]]\n", { resolveEmbed });
+    expect(html.match(/loop start/g)).toHaveLength(1);
+  });
+
+  it("does not show the note being rendered inside itself", () => {
+    const html = renderHtml("top ![[Loop]]\n", { id: "Loop", resolveEmbed });
+    expect(html).toContain("embed-title");
+    expect(html).not.toContain("loop start");
+  });
+
+  it("tells the resolver which embedded note an embed is written in", () => {
+    seen.length = 0;
+    const html = renderHtml("![[Outer]]\n", { resolveEmbed });
+    expect(html).toContain('src="/m/Inner/pic.png"');
+    expect(seen).toEqual([["Outer", null], ["Inner", "Outer"], ["pic.png", "Inner"]]);
+  });
+
+  it("does not run a script from an embedded note", () => {
+    const html = renderHtml("![[X]]\n", {
+      resolveEmbed: () => ({ kind: "note", id: "x", href: "/x", title: "<b>", source: "<script>alert(1)</script>\n\n[a](javascript:alert(1))\n" }),
+    });
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("javascript:");
+    expect(html).toContain("&#x3C;b>");
+  });
+});
+
+describe("Markdown images", () => {
+  const resolveEmbed = (target: string) => (target === "img/b c.png" ? { kind: "image" as const, src: "/m/b%20c.png" } : null);
+
+  it("shows an image from the vault through the resolver", () => {
+    expect(renderHtml("![alt](img/b%20c.png)\n", { resolveEmbed })).toBe('<p><img src="/m/b%20c.png" alt="alt" loading="lazy"></p>');
+  });
+
+  it("shows nothing for an image the resolver refuses", () => {
+    expect(renderHtml("x ![alt](secret.png) y\n", { resolveEmbed })).not.toContain("<img");
+  });
+
+  it("shows an image from elsewhere as written, when its URL is safe", () => {
+    expect(renderHtml("![e](https://x.test/y.png)\n")).toContain('<img src="https://x.test/y.png" alt="e" loading="lazy">');
+    expect(renderHtml("![e](javascript:alert(1))\n")).not.toContain("javascript:");
+  });
+});
