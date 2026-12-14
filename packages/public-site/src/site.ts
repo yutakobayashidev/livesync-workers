@@ -176,7 +176,7 @@ async function mediaFile(vault: PublicVault, index: PublicIndex, name: string, o
       // An SVG opened on its own is a document: the sandbox keeps any script in it from running.
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       "X-Content-Type-Options": "nosniff",
-      ...(options.preview ? { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } : {}),
+      ...cachePolicy(options),
     },
   });
 }
@@ -254,6 +254,15 @@ function commonHeaders(options: SiteOptions): Record<string, string> {
     "Content-Security-Policy": CONTENT_SECURITY_POLICY,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
-    ...(options.preview ? { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } : {}),
+    ...cachePolicy(options),
   };
+}
+
+/**
+ * Nothing may be shown from a cache without asking the site first: a note
+ * that stopped being public must stop being served (ADR 0009). The preview
+ * is not stored at all.
+ */
+function cachePolicy(options: SiteOptions): Record<string, string> {
+  return options.preview ? { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } : { "Cache-Control": "no-cache" };
 }

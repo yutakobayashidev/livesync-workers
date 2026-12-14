@@ -20,6 +20,7 @@ Built for [Kuro](https://usekuro.app). Available to everyone.
 - **MCP endpoint** (`/-/mcp`) with OAuth, exposing 11 tools:
   `listDirectory`, `listNotes`, `listRecentNotes`, `readNote`, `readDailyNote`, `searchNotes`, `grepNotes`, `vaultStatus` (read),
   `appendToDailyNote`, `appendToNote` (append), `writeNote` (write, with conflict detection).
+- **Public site** (`/`): notes whose frontmatter says `visibility: public` are served as web pages at `/<note name>`, with backlinks and related notes. Everything else in the vault stays private. See [Publish notes](#publish-notes).
 - A small status page at `/-/` with your connection details.
 
 Notes written through MCP are regular LiveSync revisions, so they show up in Obsidian on the next sync.
@@ -84,6 +85,26 @@ In Self-hosted LiveSync's setup:
 E2EE must stay off: the server has to read note contents to index them and serve them over MCP. The status page at `/-/` shows these values (sign in with the admin password to see the username).
 
 Or skip the typing: after signing in on the status page, click **Generate Setup URI**. It produces an encrypted `obsidian://setuplivesync?settings=…` link plus a passphrase; choose **Use Setup URI** in the plugin's setup wizard and paste both. The URI is built in your browser (the server only supplies the connection details) and every click creates a new pair.
+
+## Publish notes
+
+A note is private unless it says otherwise. To publish one, add this to its frontmatter:
+
+```yaml
+---
+visibility: public
+---
+```
+
+After the next sync the note is served at `https://<your-worker>.workers.dev/<note name>`, with spaces written as `_`. Folders are not part of the address. Remove the line (or set `visibility: private`) and the page is gone from the next request on.
+
+- `slug: something` in the frontmatter sets the address; `aliases` redirect to it.
+- Two public notes with the same address are both withheld until one of them changes.
+- An image is served only if a public note embeds it. Links and embeds that point at private notes show nothing.
+- `/` shows the vault's root `index.md` when it is public, and the list of recent notes otherwise. The list is always at `/-/recent`.
+- Signed in as admin, `/-/preview/` shows the same site plus the notes and files that were withheld, and why.
+
+Set the `SITE_TITLE` variable to name the site; it defaults to the host name. The decisions behind this are recorded in [`docs/adr`](docs/adr).
 
 ## Connect an MCP client
 

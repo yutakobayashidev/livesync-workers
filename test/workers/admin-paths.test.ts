@@ -40,9 +40,9 @@ it("signs the admin in and out under the reserved prefix", async () => {
   expect(out.headers.get("Location")).toBe("/-/");
 });
 
-it("answers nothing outside the reserved prefix", async () => {
+it("answers nothing on the paths used before the move", async () => {
   const cookie = await signIn("/-/login");
-  for (const path of ["/", "/login", "/logout", "/api/status", "/mcp", "/authorize", "/token", "/register", "/livesync/vault"]) {
+  for (const path of ["/login", "/logout", "/api/status", "/mcp", "/authorize", "/token", "/register", "/livesync/vault"]) {
     const response = await SELF.fetch(`${origin}${path}`, { method: path === "/logout" ? "POST" : "GET", redirect: "manual", headers: { Cookie: cookie } });
     expect(response.status, path).toBe(404);
   }
