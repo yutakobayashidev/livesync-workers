@@ -4,7 +4,7 @@ import { afterEach, expect, it } from "vitest";
 import { oauthToken } from "./oauth.js";
 
 const origin = "https://vault.invalid";
-const mcpUrl = new URL("/mcp", origin);
+const mcpUrl = new URL("/-/mcp", origin);
 const staticToken = "integration-static-token";
 const protocol = "2026-07-28";
 const clients: Client[] = [];
@@ -61,7 +61,7 @@ it("requires a bearer token and rejects a foreign browser origin", async () => {
 });
 
 it("allows an OAuth writer without carrying its privileges into a static-token request", async () => {
-  const initialized = await SELF.fetch(`${origin}/livesync/vault`, {
+  const initialized = await SELF.fetch(`${origin}/-/livesync/vault`, {
     method: "PUT", headers: { Authorization: `Basic ${btoa("obsidian:integration-livesync-password")}` },
   });
   expect(initialized.status).toBe(200);

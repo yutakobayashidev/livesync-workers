@@ -8,7 +8,7 @@ export async function checkFastFetch(backend, cli, directory) {
   const PouchDB = req('pouchdb-core').plugin(req('pouchdb-adapter-leveldb'));
   const localPath = join(directory, 'fast-fetch');
   let local = new PouchDB(localPath);
-  const dbUrl = backend.origin + '/livesync/vault-fast';
+  const dbUrl = backend.origin + '/-/livesync/vault-fast';
   const auth = 'Basic ' + Buffer.from('fast:' + backend.password).toString('base64');
   assert.ok((await backend.request('fast', '', { method: 'PUT' })).ok);
   async function put(id) {

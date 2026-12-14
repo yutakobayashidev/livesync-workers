@@ -5,7 +5,7 @@ import type { Env } from "./env.js";
 import { requireSecret } from "./host.js";
 
 const transactionCookie = "__Host-ls_oidc";
-const cookieAttributes = "Path=/; Secure; HttpOnly; SameSite=Lax";
+const cookieAttributes = "Path=/-/; Secure; HttpOnly; SameSite=Lax";
 const maxAge = 300;
 const encoder = new TextEncoder();
 const transactionSchema = z.object({

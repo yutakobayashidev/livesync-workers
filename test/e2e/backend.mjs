@@ -128,7 +128,7 @@ export async function startBackend() {
     password,
     vaults,
     async request(vaultId, suffix = '', options = {}) {
-      return fetch(`${origin}/livesync/vault-${vaultId}${suffix}`, {
+      return fetch(`${origin}/-/livesync/vault-${vaultId}${suffix}`, {
         ...options,
         headers: {
           Authorization: `Basic ${Buffer.from(`${vaultId}:${password}`).toString('base64')}`,

@@ -3,23 +3,27 @@ import type { Env } from "./env.js";
 import { requireSecret, secretValue } from "./host.js";
 
 export const SESSION_COOKIE = "ls_admin";
+// The cookie is sent under "/-/" only, so pages of the public site never receive it (ADR 0006).
 const SESSION_TTL_SECONDS = 60 * 60 * 12;
 const enc = new TextEncoder();
 
+/** The status page, where a sign-in lands when it was not sent anywhere else. */
+export const ADMIN_HOME = "/-/";
+
 /**
- * Same-origin path for the post-login redirect, or "/" for anything else.
+ * Same-origin path for the post-login redirect, or the status page for anything else.
  * A prefix check is not enough: browsers read `/\evil.example` as
  * `//evil.example`, so the value is parsed against the request origin.
  */
 export function safeRedirectTarget(raw: string | null, origin: string): string {
-  if (!raw || !raw.startsWith("/")) return "/";
+  if (!raw || !raw.startsWith("/")) return ADMIN_HOME;
   let target: URL;
   try {
     target = new URL(raw, origin);
   } catch {
-    return "/";
+    return ADMIN_HOME;
   }
-  if (target.origin !== origin || target.pathname.startsWith("//")) return "/";
+  if (target.origin !== origin || target.pathname.startsWith("//")) return ADMIN_HOME;
   return `${target.pathname}${target.search}`;
 }
 
@@ -69,7 +73,7 @@ export function adminOidcConfig(env: Env) {
     const callbackUrl = new URL(callback);
     if ([issuerUrl, callbackUrl].some((url) =>
       url.protocol !== "https:" || url.username || url.password || url.search || url.hash
-    ) || callbackUrl.pathname !== "/login/callback") return null;
+    ) || callbackUrl.pathname !== "/-/login/callback") return null;
     return { issuer, issuerUrl, clientId, clientSecret, subject, callbackUrl };
   } catch {
     return null;
@@ -87,10 +91,10 @@ export async function createSessionCookie(env: Env): Promise<string> {
   const message = sessionMessage(env, exp);
   if (!message) throw new Error("Admin OIDC is not configured");
   const sig = await hmacHex(requireSecret(env, "SESSION_SECRET"), message);
-  return `${SESSION_COOKIE}=${exp}.${sig}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_SECONDS}`;
+  return `${SESSION_COOKIE}=${exp}.${sig}; Path=/-/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_SECONDS}`;
 }
 
-export const clearSessionCookie = `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+export const clearSessionCookie = `${SESSION_COOKIE}=; Path=/-/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 
 export async function isAdmin(request: Request, env: Env): Promise<boolean> {
   const value = cookieValue(request.headers.get("Cookie"), SESSION_COOKIE);

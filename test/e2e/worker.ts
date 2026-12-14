@@ -24,5 +24,6 @@ export default { fetch(request: Request, env: Env) {
       headers: { "Content-Type": "application/json", [INTERNAL_SECRET_HEADER]: env.SESSION_SECRET },
     }));
   }
-  return handleLiveSyncRequest(request, { host: host(env), bindings: bindings(env) });
+  // The prefix the deployed Worker serves LiveSync under, so the real plugin is tested against it.
+  return handleLiveSyncRequest(request, { host: host(env), bindings: bindings(env), prefix: "/-/livesync" });
 } };

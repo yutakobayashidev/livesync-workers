@@ -17,7 +17,7 @@ const LOCK_CACHE_MAX = 1000;
 const lockCache = new Map<string, { locked: boolean; checkedAt: number }>();
 
 function clientKey(request: Request): string {
-  return `${new URL(request.url).host}:${new URL(request.url).pathname === "/login" ? "admin" : "sync"}:${request.headers.get("CF-Connecting-IP") ?? "local"}`;
+  return `${new URL(request.url).host}:${new URL(request.url).pathname === "/-/login" ? "admin" : "sync"}:${request.headers.get("CF-Connecting-IP") ?? "local"}`;
 }
 
 function remember(key: string, locked: boolean): void {

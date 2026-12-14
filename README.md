@@ -13,14 +13,14 @@ Built for [Kuro](https://usekuro.app). Available to everyone.
 
 ## What you get
 
-- **LiveSync endpoint** (`/livesync`): the CouchDB-compatible API the plugin talks to. Your vault lives in a SQLite-backed Durable Object; no CouchDB server to run.
+- **LiveSync endpoint** (`/-/livesync`): the CouchDB-compatible API the plugin talks to. Your vault lives in a SQLite-backed Durable Object; no CouchDB server to run.
 - **Search indexes**, kept up to date as notes sync:
   - full-text (exact match; character bigrams for Japanese/CJK, words for ASCII) stored in R2,
   - semantic (Workers AI embeddings + Vectorize).
-- **MCP endpoint** (`/mcp`) with OAuth, exposing 11 tools:
+- **MCP endpoint** (`/-/mcp`) with OAuth, exposing 11 tools:
   `listDirectory`, `listNotes`, `listRecentNotes`, `readNote`, `readDailyNote`, `searchNotes`, `grepNotes`, `vaultStatus` (read),
   `appendToDailyNote`, `appendToNote` (append), `writeNote` (write, with conflict detection).
-- A small status page at `/` with your connection details.
+- A small status page at `/-/` with your connection details.
 
 Notes written through MCP are regular LiveSync revisions, so they show up in Obsidian on the next sync.
 
@@ -76,18 +76,18 @@ In Self-hosted LiveSync's setup:
 | Setting | Value |
 |---|---|
 | Remote Type | CouchDB |
-| URI | `https://<your-worker>.workers.dev/livesync` |
+| URI | `https://<your-worker>.workers.dev/-/livesync` |
 | Database name | `vault` (the `LIVESYNC_DATABASE` var) |
 | Username / Password | the `LIVESYNC_USERNAME` variable (`obsidian` by default) / your `LIVESYNC_PASSWORD` secret |
 | End-to-End Encryption | **off** |
 
-E2EE must stay off: the server has to read note contents to index them and serve them over MCP. The status page at `/` shows these values (sign in with the admin password to see the username).
+E2EE must stay off: the server has to read note contents to index them and serve them over MCP. The status page at `/-/` shows these values (sign in with the admin password to see the username).
 
 Or skip the typing: after signing in on the status page, click **Generate Setup URI**. It produces an encrypted `obsidian://setuplivesync?settings=…` link plus a passphrase; choose **Use Setup URI** in the plugin's setup wizard and paste both. The URI is built in your browser (the server only supplies the connection details) and every click creates a new pair.
 
 ## Connect an MCP client
 
-Point the client at `https://<your-worker>.workers.dev/mcp` (Streamable HTTP). It will open a browser window; sign in with `ADMIN_PASSWORD` and choose which scopes to grant:
+Point the client at `https://<your-worker>.workers.dev/-/mcp` (Streamable HTTP). It will open a browser window; sign in with `ADMIN_PASSWORD` and choose which scopes to grant:
 
 | Scope | Default | Tools |
 |---|---|---|
@@ -112,7 +112,7 @@ Access required):
 
 1. In Pocket ID, [create a confidential OIDC client](https://pocket-id.org/docs/setup/connect-an-app)
    named `livesync-workers`. Enable PKCE and register the exact HTTPS callback,
-   e.g. `https://livesync-workers.yutakobayashi.workers.dev/login/callback`.
+   e.g. `https://livesync-workers.yutakobayashi.workers.dev/-/login/callback`.
    Restrict the client to an admin group in Pocket ID if one is available.
 2. Set the following Worker variables and secret together. The issuer is
    the exact `issuer` in the Pocket ID discovery document, not the discovery
@@ -155,7 +155,7 @@ The "not set" ones are optional and deliberately absent from `wrangler.jsonc`, b
 
 Secrets: `LIVESYNC_PASSWORD`, `ADMIN_PASSWORD`, `SESSION_SECRET`, and optionally `MCP_STATIC_TOKEN` (not in `.dev.vars.example`, since every entry there becomes a required field in the Deploy form). Empty values and `change-me…` placeholders count as unset; the status page tells you which ones are missing.
 
-`/livesync` accepts the Obsidian app origins and this Worker’s origin. Other origins require an explicit host policy. HTTP Basic supports UTF-8 credentials; repeated failed sign-ins are throttled separately for LiveSync and the admin login. Daily notes: `appendToDailyNote` takes the date from the client; without one it falls back to today in UTC.
+`/-/livesync` accepts the Obsidian app origins and this Worker’s origin. Other origins require an explicit host policy. HTTP Basic supports UTF-8 credentials; repeated failed sign-ins are throttled separately for LiveSync and the admin login. Daily notes: `appendToDailyNote` takes the date from the client; without one it falls back to today in UTC.
 
 ## How it works
 

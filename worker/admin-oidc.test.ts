@@ -11,9 +11,9 @@ const env = {
   ADMIN_OIDC_CLIENT_ID: "vault",
   ADMIN_OIDC_CLIENT_SECRET: "test-client-secret",
   ADMIN_OIDC_SUBJECT: "owner",
-  ADMIN_OIDC_CALLBACK_URL: `${origin}/login/callback`,
+  ADMIN_OIDC_CALLBACK_URL: `${origin}/-/login/callback`,
 } as Env;
-const next = "/authorize?client_id=mcp-client&state=mcp-state";
+const next = "/-/authorize?client_id=mcp-client&state=mcp-state";
 const text = new TextEncoder();
 let signingKey: CryptoKey;
 let jwk: JsonWebKey;
@@ -82,7 +82,7 @@ function provider(overrides: Record<string, unknown> = {}, invalidSignature = fa
   return {
     fetch,
     async begin(returnTo = next) {
-      const login = new URL("/login", origin);
+      const login = new URL("/-/login", origin);
       login.searchParams.set("next", returnTo);
       const response = await startAdminOidc(new Request(login), env);
       expect(response.status).toBe(302);
@@ -108,7 +108,7 @@ it("issues the admin cookie only after verified OIDC and returns to the original
   const cookies = response.headers.getSetCookie();
   expect(cookies[0]).toContain("Max-Age=0");
   expect(cookies[1]).toMatch(/^ls_admin=/);
-  const admin = new Request(`${origin}/api/status`, { headers: { Cookie: cookies[1]!.split(";")[0]! } });
+  const admin = new Request(`${origin}/-/api/status`, { headers: { Cookie: cookies[1]!.split(";")[0]! } });
   expect(await isAdmin(admin, env)).toBe(true);
   expect(await isAdmin(admin, { ...env, ADMIN_OIDC_SUBJECT: "another-owner" })).toBe(false);
 });
@@ -139,7 +139,7 @@ it("rejects a callback from another sign-in without contacting the provider", as
 it("does not carry a password session into OIDC mode", async () => {
   const passwordEnv = { SESSION_SECRET: env.SESSION_SECRET } as Env;
   const cookie = (await createSessionCookie(passwordEnv)).split(";")[0]!;
-  const request = new Request(`${origin}/api/status`, { headers: { Cookie: cookie } });
+  const request = new Request(`${origin}/-/api/status`, { headers: { Cookie: cookie } });
   expect(await isAdmin(request, passwordEnv)).toBe(true);
   expect(await isAdmin(request, env)).toBe(false);
   expect(await isAdmin(request, { ...env, ADMIN_OIDC_CLIENT_SECRET: undefined })).toBe(false);
