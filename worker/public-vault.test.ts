@@ -14,7 +14,8 @@ function fakeVault(notes: Record<string, string>, files: Record<string, number[]
       const described = describeNote(path, content);
       if (!described) return [];
       const embeds = described.links.filter((link) => link.kind === "embed").map((link) => link.target);
-      return [{ path, frontmatter: described.frontmatter, mtime: 1_000 * (i + 1), embeds }];
+      const links = described.links.filter((link) => link.kind === "link").map((link) => ({ target: link.target, hidden: link.aliased === true }));
+      return [{ path, frontmatter: described.frontmatter, mtime: 1_000 * (i + 1), embeds, links }];
     });
   return {
     state,
@@ -99,6 +100,21 @@ describe("indexedPublicVaults", () => {
     expect(await vault.readPublicMedia("pic.png")).toEqual(new Uint8Array([1, 2]));
     expect(await vault.readPublicMedia("hidden.png")).toBeNull();
     expect(fake.calls.file).toEqual(["img/pic.png"]);
+  });
+
+  it("relates notes through their links, never through a withheld or private note", async () => {
+    const fake = fakeVault({
+      "a.md": `${PUBLIC}[[b]] [[Topic]] ![[c]]`,
+      "b.md": `${PUBLIC}[[Topic]]`,
+      "c.md": `${PUBLIC}c`,
+      "secret.md": "[[b]] [[Topic]]",
+      "x/twin.md": `${PUBLIC}[[b]]`,
+      "y/twin.md": `${PUBLIC}[[b]]`,
+    });
+    const { graph } = await (await indexedPublicVaults()(fake)).index();
+    expect(graph.incoming.get("n:b")).toEqual(["a"]);
+    expect(graph.incoming.get("n:c")).toEqual(["a"]);
+    expect(graph.incoming.get("g:topic")).toEqual(["a", "b"]);
   });
 
   it("keeps the resolved index while the vault object reports the same stamp", async () => {

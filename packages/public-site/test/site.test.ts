@@ -1,6 +1,6 @@
 import { readFrontmatter } from "obsidian-markdown";
 import { extractLinks } from "obsidian-markdown";
-import { MAX_MEDIA_BYTES, resolvePublicMedia, resolvePublicNotes } from "publish-rules";
+import { MAX_MEDIA_BYTES, resolveLinkGraph, resolvePublicMedia, resolvePublicNotes } from "publish-rules";
 import { describe, expect, it } from "vitest";
 import { handleSiteRequest, type PublicVault, type SiteOptions } from "../src/index.js";
 
@@ -15,8 +15,16 @@ function vaultOf(notes: Record<string, string>, files: Record<string, Uint8Array
     extractLinks(notes[note.path]!).filter((link) => link.kind === "embed").map((link) => ({ from: note.path, target: link.target })),
   );
   const media = resolvePublicMedia(references, Object.entries(files).map(([path, bytes]) => ({ path, size: bytes.byteLength })));
+  const graph = resolveLinkGraph(
+    set,
+    Object.entries(notes).flatMap(([path, source]) =>
+      extractLinks(source)
+        .filter((link) => link.kind !== "tag")
+        .map((link) => ({ from: path, target: link.target, hidden: link.kind === "embed" || link.aliased === true })),
+    ),
+  );
   return {
-    index: async () => ({ set, updated, media }),
+    index: async () => ({ set, updated, media, graph }),
     readPublicNote: async (key) => {
       const note = set.notes.get(key);
       return note ? notes[note.path]! : null;
@@ -260,5 +268,48 @@ describe("media", () => {
   it("keeps preview files out of caches", async () => {
     const response = await handleSiteRequest(vaultOf(notes, files), "-/media/pic.png", preview);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+  });
+});
+
+describe("related notes", () => {
+  const notes = {
+    "a.md": `${PUBLIC}a links [[Hub]] and [[Some Topic]] and [[Plan|the plan]]`,
+    "b.md": `${PUBLIC}b links [[a]] and [[Hub]] and [[Some Topic]] and [[Plan|a plan]]`,
+    "c.md": `${PUBLIC}c links [[a]]`,
+    "Hub.md": `${PUBLIC}hub`,
+    "secret.md": "SECRET links [[a]] and [[Hub]] and [[Some Topic]]",
+  };
+
+  it("lists the notes that link to the note", async () => {
+    const html = await (await handleSiteRequest(vaultOf(notes), "a", preview)).text();
+    const linked = html.slice(html.indexOf("<h2>Linked from</h2>"), html.indexOf("<h2>Related</h2>"));
+    expect(linked).toContain('<a href="/-/preview/b">b</a>');
+    expect(linked).toContain('<a href="/-/preview/c">c</a>');
+    expect(html).not.toMatch(/secret/i);
+  });
+
+  it("groups the notes that share a link, under a note or under a name", async () => {
+    const html = await (await handleSiteRequest(vaultOf(notes), "a", site)).text();
+    const related = html.slice(html.indexOf("<h2>Related</h2>"));
+    expect(related).toContain('<h3><a href="/Hub">Hub</a></h3>\n<ul class="notes">\n<li><a href="/b">b</a></li>');
+    expect(related).toContain('<h3><span class="wikilink-unresolved">Some Topic</span></h3>\n<ul class="notes">\n<li><a href="/b">b</a></li>');
+  });
+
+  it("does not name a target that every note hides behind a label", async () => {
+    const html = await (await handleSiteRequest(vaultOf(notes), "a", site)).text();
+    expect(html).not.toContain("Plan");
+  });
+
+  it("shows no section for a note nothing relates to", async () => {
+    const html = await (await handleSiteRequest(vaultOf({ "lonely.md": `${PUBLIC}alone [[Nowhere]]` }), "lonely", site)).text();
+    expect(html).not.toContain('class="related"');
+  });
+
+  it("cuts a long list short", async () => {
+    const many: Record<string, string> = { "hub.md": `${PUBLIC}hub` };
+    for (let i = 0; i < 35; i++) many[`n${i}.md`] = `${PUBLIC}[[hub]]`;
+    const html = await (await handleSiteRequest(vaultOf(many), "hub", site)).text();
+    expect(html.match(/<li><a href="\/n\d+">/g)).toHaveLength(30);
+    expect(html).toContain("<li>and 5 more</li>");
   });
 });

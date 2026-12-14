@@ -2,7 +2,7 @@ import { extractLinks, readFrontmatter, type NoteLink } from "obsidian-markdown"
 import { declaresPublic, isPublishablePath, type Frontmatter } from "publish-rules";
 
 /** Bump when what the index stores changes; the index is then rebuilt from the vault. */
-export const PUBLISH_INDEX_VERSION = "1";
+export const PUBLISH_INDEX_VERSION = "2";
 
 /** A note that declares itself public, as the index keeps it. */
 export type IndexedNote = {
@@ -12,6 +12,8 @@ export type IndexedNote = {
   mtime: number | null;
   /** Targets of the note's embeds, as written. */
   embeds: string[];
+  /** Targets of the note's links, as written; `hidden` when the page shows another label instead. */
+  links: Array<{ target: string; hidden: boolean }>;
 };
 
 /** The answer to "publish.index". `notes` is left out when the caller already has this `stamp`. */
@@ -27,6 +29,9 @@ export interface VaultSource {
   listFilePaths(): string[];
   readTextFile(path: string): Promise<{ docId: string; content: string | null; mtime: number | null } | null>;
 }
+
+/** The kind stored for a link whose target the page does not show (`[[target|label]]`). */
+const ALIASED_LINK = "link-aliased";
 
 const FRONTMATTER_KEYS = ["visibility", "slug", "aliases"];
 
@@ -115,10 +120,12 @@ export class PublishIndex {
   /** Every note that declares itself public. Call after a {@link catchUp} that was ready. */
   notes(): IndexedNote[] {
     const embeds = new Map<string, string[]>();
-    for (const row of this.sql.exec<{ from_path: string; target: string }>(
-      `SELECT from_path, target FROM publish_links WHERE kind = 'embed' ORDER BY from_path, target`,
+    const links = new Map<string, IndexedNote["links"]>();
+    for (const row of this.sql.exec<{ from_path: string; kind: string; target: string }>(
+      `SELECT from_path, kind, target FROM publish_links WHERE kind != 'tag' ORDER BY from_path, kind, target`,
     )) {
-      embeds.set(row.from_path, [...(embeds.get(row.from_path) ?? []), row.target]);
+      if (row.kind === "embed") embeds.set(row.from_path, [...(embeds.get(row.from_path) ?? []), row.target]);
+      else links.set(row.from_path, [...(links.get(row.from_path) ?? []), { target: row.target, hidden: row.kind === ALIASED_LINK }]);
     }
     return this.sql
       .exec<{ path: string; frontmatter: string; mtime: number | null }>(`SELECT path, frontmatter, mtime FROM publish_notes ORDER BY path`)
@@ -128,6 +135,7 @@ export class PublishIndex {
         frontmatter: JSON.parse(row.frontmatter) as Frontmatter,
         mtime: row.mtime,
         embeds: embeds.get(row.path) ?? [],
+        links: links.get(row.path) ?? [],
       }));
   }
 
@@ -161,7 +169,8 @@ export class PublishIndex {
         path, file.docId, JSON.stringify(described.frontmatter), file.mtime,
       );
       for (const link of described.links) {
-        this.sql.exec(`INSERT OR IGNORE INTO publish_links (from_path, kind, target) VALUES (?, ?, ?)`, path, link.kind, link.target);
+        const kind = link.kind === "link" && link.aliased ? ALIASED_LINK : link.kind;
+        this.sql.exec(`INSERT OR IGNORE INTO publish_links (from_path, kind, target) VALUES (?, ?, ?)`, path, kind, link.target);
       }
     } else {
       // Not public, gone, or not readable yet: in every case it is not served.

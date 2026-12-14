@@ -7,6 +7,11 @@ export type NoteLink = {
   kind: "link" | "embed" | "tag";
   /** The note, file or tag referred to, as written (it may carry folders and an extension). */
   target: string;
+  /**
+   * Set on a link the reader sees under another label (`[[target|label]]`)
+   * everywhere the note writes it: the page then does not show `target`.
+   */
+  aliased?: true;
 };
 
 /**
@@ -17,9 +22,17 @@ export type NoteLink = {
  */
 export function extractLinks(source: string): NoteLink[] {
   const found = new Map<string, NoteLink>();
-  const add = (kind: NoteLink["kind"], target: string) => {
+  const add = (kind: NoteLink["kind"], target: string, aliased = false) => {
     const trimmed = target.trim();
-    if (trimmed) found.set(`${kind}\u0000${trimmed}`, { kind, target: trimmed });
+    if (!trimmed) return;
+    const id = `${kind}\u0000${trimmed}`;
+    const before = found.get(id);
+    // One plain mention is enough for the page to show the target.
+    if (before) {
+      if (!aliased) delete before.aliased;
+    } else {
+      found.set(id, aliased ? { kind, target: trimmed, aliased: true } : { kind, target: trimmed });
+    }
   };
 
   for (const tag of frontmatterTags(readFrontmatter(source))) add("tag", tag);
@@ -27,10 +40,11 @@ export function extractLinks(source: string): NoteLink[] {
   return [...found.values()];
 }
 
-function collect(node: AnyNode, add: (kind: NoteLink["kind"], target: string) => void): void {
+function collect(node: AnyNode, add: (kind: NoteLink["kind"], target: string, aliased?: boolean) => void): void {
   if (node.type === "comment") return;
   if (node.type === "wikilink" && typeof node.path === "string") {
-    add(node.embedded === true ? "embed" : "link", node.path);
+    if (node.embedded === true) add("embed", node.path);
+    else add("link", node.path, typeof node.alias === "string" && node.alias.trim() !== "" && node.alias.trim() !== node.path.trim());
   } else if (node.type === "image" && typeof node.url === "string") {
     if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(node.url) && !node.url.startsWith("//")) add("embed", localTarget(node.url));
   } else if (node.type === "tag" && typeof node.value === "string") {

@@ -102,3 +102,22 @@ it("resolves links against the notes that are public now", async () => {
   await write("idx/Target Note.md", "target, private again");
   expect(await (await preview("Linker")).text()).toContain("wikilink-unresolved");
 });
+
+it("lists backlinks and shared links, and drops them when a note stops being public", async () => {
+  await write("idx/Graph Hub.md", `${PUBLIC}hub`);
+  await write("idx/Graph One.md", `${PUBLIC}[[Graph Hub]] [[Graph Topic]]`);
+  await write("idx/Graph Two.md", `${PUBLIC}[[Graph Hub]] [[Graph Topic]] GRAPH-TWO-BODY`);
+
+  const hub = await (await preview("Graph_Hub")).text();
+  expect(hub).toContain("<h2>Linked from</h2>");
+  expect(hub).toContain('href="/-/preview/Graph_One"');
+  expect(hub).toContain('href="/-/preview/Graph_Two"');
+
+  const one = await (await preview("Graph_One")).text();
+  expect(one).toContain('<h3><a href="/-/preview/Graph_Hub">Graph Hub</a></h3>');
+  expect(one).toContain('<h3><span class="wikilink-unresolved">Graph Topic</span></h3>');
+
+  await write("idx/Graph Two.md", "[[Graph Hub]] [[Graph Topic]] GRAPH-TWO-BODY");
+  expect(await (await preview("Graph_Hub")).text()).not.toContain("Graph_Two");
+  expect(await (await preview("Graph_One")).text()).not.toContain('class="related"');
+});
