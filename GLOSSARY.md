@@ -8,8 +8,12 @@ Obsidian の vault を LiveSync で同期し、その一部を Web に公開す�
 vault の中の一つの Markdown ファイル。
 _Avoid_: ページ、記事、文書
 
+**公開範囲**:
+**ノート**を誰に見せるかの区分。frontmatter の `visibility` で宣言し、宣言が無ければ非公開。
+_Avoid_: 公開設定、公開状態、ステータス
+
 **公開ノート**:
-frontmatter で公開を宣言した**ノート**。
+**公開範囲**が公開の**ノート**。
 _Avoid_: 公開ページ、公開記事
 
 **公開サイト**:
