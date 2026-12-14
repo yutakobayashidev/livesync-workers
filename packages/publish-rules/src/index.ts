@@ -19,3 +19,16 @@ export {
   type PublicSet,
   type PublishProblem,
 } from "./resolve.js";
+export {
+  isMediaPath,
+  lookupMedia,
+  MAX_MEDIA_BYTES,
+  mediaTypeOf,
+  NO_MEDIA,
+  resolvePublicMedia,
+  type MediaProblem,
+  type MediaReference,
+  type PublicMedia,
+  type PublicMediaSet,
+  type VaultFile,
+} from "./media.js";

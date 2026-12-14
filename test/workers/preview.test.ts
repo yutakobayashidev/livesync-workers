@@ -45,7 +45,8 @@ it("shows the admin the public notes and nothing else", async () => {
       expect(result).toMatchObject({ content: [{ type: "text", text: expect.stringContaining('"ok": true') }] });
     };
     await write("preview/Open Note.md", "---\nvisibility: public\n---\nHello from the open note. [[Preview Secret]]");
-    await write("preview/Preview Secret.md", "PREVIEW-TOP-SECRET");
+    await write("preview/Preview Secret.md", "PREVIEW-TOP-SECRET ![[secret-pic.png]]");
+    await write("preview/Embedder.md", "---\nvisibility: public\n---\n![[Open Note]] ![[Preview Secret]] ![[missing-pic.png]]");
   } finally {
     await client.close();
   }
@@ -63,6 +64,15 @@ it("shows the admin the public notes and nothing else", async () => {
   const noteHtml = await note.text();
   expect(noteHtml).toContain("Hello from the open note.");
   expect(noteHtml).not.toContain("PREVIEW-TOP-SECRET");
+
+  const embedder = await (await SELF.fetch(`${origin}/-/preview/Embedder`, { headers: { Cookie: cookie } })).text();
+  expect(embedder).toContain('<p class="embed-title"><a href="/-/preview/Open_Note">Open Note</a></p>');
+  expect(embedder).toContain("Hello from the open note.");
+  expect(embedder).not.toContain("PREVIEW-TOP-SECRET");
+  expect(embedder).not.toContain("<img");
+  for (const name of ["secret-pic.png", "missing-pic.png"]) {
+    expect((await SELF.fetch(`${origin}/-/preview/-/media/${name}`, { headers: { Cookie: cookie } })).status, name).toBe(404);
+  }
 
   expect((await SELF.fetch(`${origin}/-/preview/Preview_Secret`, { headers: { Cookie: cookie } })).status).toBe(404);
 });

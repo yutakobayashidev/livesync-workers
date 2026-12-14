@@ -41,4 +41,8 @@ describe("extractLinks", () => {
     const source = "```\n[[in-code]] #in-code\n```\n\n`[[inline-code]]` %%[[in-comment]]%% [[#own-heading]]\n";
     expect(extractLinks(source)).toEqual([]);
   });
+
+  it("counts a Markdown image from the vault as an embed, and one from elsewhere as nothing", () => {
+    expect(extractLinks("![a](img/b%20c.png?x=1) ![e](https://x.test/y.png)\n")).toEqual([{ kind: "embed", target: "img/b c.png" }]);
+  });
 });

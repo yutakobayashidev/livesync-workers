@@ -1,8 +1,9 @@
 import { readFrontmatter } from "./frontmatter.js";
+import { localTarget } from "./render.js";
 import { parseTree, type AnyNode } from "./tree.js";
 
 export type NoteLink = {
-  /** "link" is `[[target]]`, "embed" is `![[target]]`, "tag" is `#target` or a `tags` frontmatter entry. */
+  /** "link" is `[[target]]`, "embed" is `![[target]]` or an image `![](target)` from the vault, "tag" is `#target` or a `tags` frontmatter entry. */
   kind: "link" | "embed" | "tag";
   /** The note, file or tag referred to, as written (it may carry folders and an extension). */
   target: string;
@@ -30,6 +31,8 @@ function collect(node: AnyNode, add: (kind: NoteLink["kind"], target: string) =>
   if (node.type === "comment") return;
   if (node.type === "wikilink" && typeof node.path === "string") {
     add(node.embedded === true ? "embed" : "link", node.path);
+  } else if (node.type === "image" && typeof node.url === "string") {
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(node.url) && !node.url.startsWith("//")) add("embed", localTarget(node.url));
   } else if (node.type === "tag" && typeof node.value === "string") {
     add("tag", node.value);
   }

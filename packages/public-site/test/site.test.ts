@@ -1,23 +1,34 @@
 import { readFrontmatter } from "obsidian-markdown";
-import { resolvePublicNotes } from "publish-rules";
+import { extractLinks } from "obsidian-markdown";
+import { MAX_MEDIA_BYTES, resolvePublicMedia, resolvePublicNotes } from "publish-rules";
 import { describe, expect, it } from "vitest";
 import { handleSiteRequest, type PublicVault, type SiteOptions } from "../src/index.js";
 
 const PUBLIC = "---\nvisibility: public\n---\n";
 
-/** A vault holding `notes` (path to source); mtimes follow the order given. */
-function vaultOf(notes: Record<string, string>): PublicVault {
+/** A vault holding `notes` (path to source) and `files` (path to bytes); mtimes follow the order given. */
+function vaultOf(notes: Record<string, string>, files: Record<string, Uint8Array<ArrayBuffer>> = {}): PublicVault {
   const set = resolvePublicNotes(Object.entries(notes).map(([path, source]) => ({ path, frontmatter: readFrontmatter(source) })));
   const paths = Object.keys(notes);
   const updated = new Map([...set.notes.values()].map((note) => [note.key, Date.UTC(2026, 0, 1 + paths.indexOf(note.path))]));
+  const references = [...set.notes.values()].flatMap((note) =>
+    extractLinks(notes[note.path]!).filter((link) => link.kind === "embed").map((link) => ({ from: note.path, target: link.target })),
+  );
+  const media = resolvePublicMedia(references, Object.entries(files).map(([path, bytes]) => ({ path, size: bytes.byteLength })));
   return {
-    index: async () => ({ set, updated }),
+    index: async () => ({ set, updated, media }),
     readPublicNote: async (key) => {
       const note = set.notes.get(key);
       return note ? notes[note.path]! : null;
     },
+    readPublicMedia: async (key) => {
+      const file = media.files.get(key);
+      return file ? files[file.path]! : null;
+    },
   };
 }
+
+const bytes = (...values: number[]) => new Uint8Array(values);
 
 const site: SiteOptions = { basePath: "/", siteTitle: "Garden" };
 const preview: SiteOptions = { basePath: "/-/preview/", siteTitle: "Garden", preview: true };
@@ -159,5 +170,95 @@ describe("response headers", () => {
     expect(shown.headers.get("X-Robots-Tag")).toBe("noindex");
     expect(await shown.text()).toContain("Preview: only you can see this.");
     expect((await handleSiteRequest(vault, "a", site)).headers.get("Cache-Control")).toBeNull();
+  });
+});
+
+describe("embedded notes", () => {
+  it("shows a public note inside the note that embeds it", async () => {
+    const vault = vaultOf({ "a.md": `${PUBLIC}before\n\n![[dir/Other Note]]`, "dir/Other Note.md": `${PUBLIC}other body [[a]]` });
+    const html = await (await handleSiteRequest(vault, "a", preview)).text();
+    expect(html).toContain('<p class="embed-title"><a href="/-/preview/Other_Note">Other Note</a></p>');
+    expect(html).toContain("other body");
+    expect(html).toContain('href="/-/preview/a"');
+  });
+
+  it("shows nothing of a private note, directly or through a public one", async () => {
+    const vault = vaultOf({
+      "a.md": `${PUBLIC}![[secret]] ![[middle]]`,
+      "middle.md": `${PUBLIC}middle body ![[secret]]`,
+      "secret.md": "SECRET",
+    });
+    const html = await (await handleSiteRequest(vault, "a", site)).text();
+    expect(html).toContain("middle body");
+    expect(html).not.toContain("SECRET");
+    expect(html).not.toContain("secret");
+  });
+
+  it("ends a chain of notes that embed each other", async () => {
+    const vault = vaultOf({ "a.md": `${PUBLIC}A-BODY ![[b]]`, "b.md": `${PUBLIC}B-BODY ![[a]]` });
+    const html = await (await handleSiteRequest(vault, "a", site)).text();
+    expect(html.match(/B-BODY/g)).toHaveLength(1);
+    expect(html.match(/A-BODY/g)).toHaveLength(1);
+  });
+});
+
+describe("media", () => {
+  const notes = {
+    "notes/a.md": `${PUBLIC}![[pic.png|300]] ![m](img/beside.jpg) ![[notes/b]]`,
+    "notes/b.md": `${PUBLIC}![[b only.svg]]`,
+    "private.md": "![[hidden.png]]",
+  };
+  const files = {
+    "assets/pic.png": bytes(1, 2, 3),
+    "notes/img/beside.jpg": bytes(4),
+    "assets/b only.svg": bytes(5, 6),
+    "assets/hidden.png": bytes(9),
+    "assets/unused.png": bytes(9),
+  };
+
+  it("links an embedded image to its file name under -/media/", async () => {
+    const html = await (await handleSiteRequest(vaultOf(notes, files), "a", preview)).text();
+    expect(html).toContain('<img src="/-/preview/-/media/pic.png" alt="" loading="lazy" width="300">');
+    expect(html).toContain('<img src="/-/preview/-/media/beside.jpg" alt="m" loading="lazy">');
+    expect(html).toContain('src="/-/preview/-/media/b%20only.svg"');
+  });
+
+  it("serves an embedded file with its type and a sandbox", async () => {
+    const response = await handleSiteRequest(vaultOf(notes, files), "-/media/b%20only.svg", site);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("image/svg+xml");
+    expect(response.headers.get("Content-Length")).toBe("2");
+    expect(response.headers.get("Content-Security-Policy")).toContain("sandbox");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes(5, 6));
+    expect((await handleSiteRequest(vaultOf(notes, files), "-/media/PIC.PNG", site)).status).toBe(200);
+  });
+
+  it("answers 404 for a file no public note embeds", async () => {
+    const vault = vaultOf(notes, files);
+    for (const path of ["-/media/hidden.png", "-/media/unused.png", "-/media/missing.png", "-/media/assets%2Fpic.png", "-/media/", "-/media/a.md"]) {
+      expect((await handleSiteRequest(vault, path, site)).status, path).toBe(404);
+    }
+  });
+
+  it("does not show an image a private note embeds, or one whose name is shared", async () => {
+    const vault = vaultOf(
+      { "a.md": `${PUBLIC}![[x/cover.png]] ![[hidden.png]]`, "b.md": `${PUBLIC}![[y/cover.png]]`, "private.md": "![[hidden.png]]" },
+      { "x/cover.png": bytes(1), "y/cover.png": bytes(2) },
+    );
+    expect(await (await handleSiteRequest(vault, "a", site)).text()).not.toContain("<img");
+    expect((await handleSiteRequest(vault, "-/media/cover.png", site)).status).toBe(404);
+    expect(await (await handleSiteRequest(vault, "-/recent", preview)).text()).toContain("Same file name <code>cover.png</code>");
+  });
+
+  it("does not serve a file that turns out to be over the limit", async () => {
+    const vault = vaultOf({ "a.md": `${PUBLIC}![[big.png]]` }, { "big.png": bytes(1) });
+    const large: PublicVault = { ...vault, readPublicMedia: async () => new Uint8Array(MAX_MEDIA_BYTES + 1) };
+    expect((await handleSiteRequest(large, "-/media/big.png", site)).status).toBe(404);
+  });
+
+  it("keeps preview files out of caches", async () => {
+    const response = await handleSiteRequest(vaultOf(notes, files), "-/media/pic.png", preview);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
   });
 });

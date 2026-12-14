@@ -31,10 +31,11 @@ import { listMcpConnections } from "./mcp-connections.js";
 import { loginPage, statusPage } from "./pages.js";
 import { serveVaultMcp, vaultMcpHandler } from "./mcp.js";
 import { handleSiteRequest } from "public-site";
-import { scanningPublicVault } from "./public-vault.js";
+import { scanCache } from "./public-vault.js";
 
 /** Where the admin sees what the public site would serve (ADR 0006). */
 const PREVIEW_BASE = "/-/preview/";
+const previewScan = scanCache();
 
 export class VaultDO extends LiveSyncVaultDO<Env> {
   protected host() {
@@ -140,7 +141,7 @@ const appHandler: ExportedHandler<Env> = {
     }
 
     // The public site, shown to the admin only. Nothing here is reachable
-    // anonymously, so reading the whole vault per request is affordable.
+    // anonymously, so reading the whole vault after each change is affordable.
     if (url.pathname === "/-/preview" || url.pathname.startsWith(PREVIEW_BASE)) {
       if (request.method !== "GET" && request.method !== "HEAD") {
         return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
@@ -158,7 +159,8 @@ const appHandler: ExportedHandler<Env> = {
       if (!(await vault.exists())) {
         return new Response("The vault has not been set up yet.", { status: 404, headers: { "Cache-Control": "no-store" } });
       }
-      return handleSiteRequest(scanningPublicVault(vault), url.pathname.slice(PREVIEW_BASE.length), {
+      const { currentSeq } = await vault.indexStatus();
+      return handleSiteRequest(previewScan(currentSeq, vault), url.pathname.slice(PREVIEW_BASE.length), {
         basePath: PREVIEW_BASE,
         siteTitle: url.hostname,
         preview: true,
