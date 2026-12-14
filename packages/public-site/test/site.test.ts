@@ -177,7 +177,15 @@ describe("response headers", () => {
     expect(shown.headers.get("Cache-Control")).toBe("no-store");
     expect(shown.headers.get("X-Robots-Tag")).toBe("noindex");
     expect(await shown.text()).toContain("Preview: only you can see this.");
-    expect((await handleSiteRequest(vault, "a", site)).headers.get("Cache-Control")).toBeNull();
+  });
+
+  it("let nothing on the public site be shown from a cache unasked", async () => {
+    const vault = vaultOf({ "a.md": `${PUBLIC}![[p.png]]` }, { "p.png": bytes(1) });
+    for (const path of ["", "a", "missing", "-/media/p.png"]) {
+      const response = await handleSiteRequest(vault, path, site);
+      expect(response.headers.get("Cache-Control"), path).toBe("no-cache");
+      expect(response.headers.get("X-Robots-Tag")).toBeNull();
+    }
   });
 });
 

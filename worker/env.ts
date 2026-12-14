@@ -21,6 +21,8 @@ export interface Env {
   ADMIN_OIDC_CLIENT_ID?: string;
   ADMIN_OIDC_SUBJECT?: string;
   ADMIN_OIDC_CALLBACK_URL?: string;
+  /** Name of the public site, shown in page titles and the header. Defaults to the host name. */
+  SITE_TITLE?: string;
 
   // Secrets.
   LIVESYNC_PASSWORD?: string;

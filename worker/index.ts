@@ -1,6 +1,6 @@
 import { AUTH_LOCK_SECONDS, isLockedOut, recordAuthFailure } from "./throttle.js";
 import { readBoundedText, RequestLimitError } from "livesync-workers";
-import { LiveSyncVaultDO, handleLiveSyncRequest } from "livesync-workers";
+import { LiveSyncVaultDO, handleLiveSyncRequest, type Vault } from "livesync-workers";
 import { VAULT_SCOPES, VAULT_SCOPE_DESCRIPTIONS } from "livesync-workers/mcp";
 import { createVaultOAuthProvider } from "livesync-workers/oauth";
 import type { Env } from "./env.js";
@@ -30,7 +30,7 @@ import { clearOidcTransaction, finishAdminOidc, startAdminOidc } from "./admin-o
 import { listMcpConnections } from "./mcp-connections.js";
 import { loginPage, statusPage } from "./pages.js";
 import { serveVaultMcp, vaultMcpHandler } from "./mcp.js";
-import { handleSiteRequest } from "public-site";
+import { handleSiteRequest, type SiteOptions } from "public-site";
 import { IndexNotReady, indexedPublicVaults, StaleIndex } from "./public-vault.js";
 import { PublishIndex } from "./publish-index.js";
 
@@ -201,30 +201,47 @@ const appHandler: ExportedHandler<Env> = {
       if (!(await vault.exists())) {
         return new Response("The vault has not been set up yet.", { status: 404, headers: { "Cache-Control": "no-store" } });
       }
-      // The vault may change between reading the index and reading a note.
-      // The page is then decided again from the new index, never patched up.
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          return await handleSiteRequest(await publicVaultFor(vault), url.pathname.slice(PREVIEW_BASE.length), {
-            basePath: PREVIEW_BASE,
-            siteTitle: url.hostname,
-            preview: true,
-          });
-        } catch (error) {
-          if (error instanceof IndexNotReady) break;
-          if (!(error instanceof StaleIndex)) throw error;
-        }
-      }
-      // Until the index has taken in every change, nothing is served from it (ADR 0009).
-      return new Response("The site index is being updated. Try again in a moment.", {
-        status: 503,
-        headers: { "Retry-After": "2", "Cache-Control": "no-store" },
+      return serveSite(vault, url.pathname.slice(PREVIEW_BASE.length), {
+        basePath: PREVIEW_BASE,
+        siteTitle: siteTitle(env, url),
+        preview: true,
       });
+    }
+
+    // Everything outside the reserved prefix is the public site, open to
+    // anyone. Inside it, the site has only its list of notes and its media.
+    const sitePath = url.pathname.slice(1);
+    const ofSite = !sitePath.startsWith("-/") || sitePath === "-/recent" || sitePath.startsWith("-/media/");
+    if (ofSite && (request.method === "GET" || request.method === "HEAD")) {
+      return serveSite(vaultFor(env), sitePath, { basePath: "/", siteTitle: siteTitle(env, url) });
     }
 
     return new Response("Not Found", { status: 404 });
   },
 };
+
+function siteTitle(env: Env, url: URL): string {
+  return env.SITE_TITLE?.trim() || url.hostname;
+}
+
+/** Answer a request for the public site, or for the admin's preview of it. */
+async function serveSite(vault: Vault, path: string, options: SiteOptions): Promise<Response> {
+  // The vault may change between reading the index and reading a note.
+  // The page is then decided again from the new index, never patched up.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await handleSiteRequest(await publicVaultFor(vault), path, options);
+    } catch (error) {
+      if (error instanceof IndexNotReady) break;
+      if (!(error instanceof StaleIndex)) throw error;
+    }
+  }
+  // Until the index has taken in every change, nothing is served from it (ADR 0009).
+  return new Response("The site index is being updated. Try again in a moment.", {
+    status: 503,
+    headers: { "Retry-After": "2", "Cache-Control": "no-store" },
+  });
+}
 
 const oauthProvider = createVaultOAuthProvider<Env>({
   apiRoute: MCP_ROUTE,
