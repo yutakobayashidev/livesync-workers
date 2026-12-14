@@ -141,6 +141,9 @@ type InternalOp = {
   expectedBaseHash?: unknown;
 };
 
+/** Ops under this prefix belong to the host: see {@link LiveSyncVaultDO.handleHostOp}. */
+export const HOST_OP_PREFIX = "host:";
+
 const INDEXED_SEQ_META_KEY = "indexed_seq";
 const INDEX_VERSION_META_KEY = "index_version";
 // Bump to force a one-time full re-embed (e.g. when vector metadata gains new fields).
@@ -1146,9 +1149,84 @@ export abstract class LiveSyncVaultDO<TEnv = unknown> {
             ...(this.externalFullText() ? {} : { pending: this.countFtsPending() }),
           },
         });
-      default:
-        return json({ error: "Unknown op" }, { status: 400 });
+      default: {
+        const handled = body.op.startsWith(HOST_OP_PREFIX)
+          ? await this.handleHostOp(body.op.slice(HOST_OP_PREFIX.length), body as Record<string, unknown>)
+          : null;
+        return handled ?? json({ error: "Unknown op" }, { status: 400 });
+      }
     }
+  }
+
+  // ---------------------------------------------------------------------
+  // Extension points for the host's own derived data
+  // ---------------------------------------------------------------------
+
+  /**
+   * Handle an op the host adds to its vault object; reach it with
+   * `Vault.hostOp(op, payload)`. It runs under the shared lock, like a read:
+   * no write to the vault interleaves with it. Tables the host keeps live in
+   * `this.ctx.storage.sql` beside the library's own; prefix their names.
+   * Return null for an op the host does not know.
+   */
+  protected async handleHostOp(_op: string, _body: Record<string, unknown>): Promise<Response | null> {
+    return null;
+  }
+
+  /** Sequence number of the vault's latest change; 0 while the database does not exist. */
+  protected latestSeq(): number {
+    return this.dbExists() ? this.currentSeq() : 0;
+  }
+
+  /**
+   * The documents behind the changes after `since`, oldest first, reading at
+   * most `limit` changes. `path` is the file the document holds now, or null
+   * for a deleted file and for a document that is not a file (a chunk).
+   * `seq` is the last change read; pass it as the next `since` while `more`.
+   */
+  protected changedDocsAfter(since: number, limit: number): { seq: number; more: boolean; docs: Array<{ docId: string; path: string | null }> } {
+    if (!this.dbExists()) return { seq: 0, more: false, docs: [] };
+    const changes = this.rows<{ seq: number; id: string }>(
+      `SELECT seq, id FROM changes WHERE seq > ? ORDER BY seq LIMIT ?`, since, limit,
+    );
+    const docs = new Map<string, string | null>();
+    for (const change of changes) {
+      const file = this.first<{ path: string | null }>(
+        `SELECT m.path FROM docs d
+         JOIN rev_metadata m ON m.id = d.id AND m.rev = d.winning_rev
+         WHERE d.id = ? AND d.deleted = 0 AND m.soft_deleted = 0 AND m.path IS NOT NULL
+           AND COALESCE(m.type, '') NOT IN ('leaf', 'chunkpack')`,
+        change.id,
+      );
+      docs.set(change.id, file?.path && !isExternalFilePath(file.path) && !file.path.startsWith("i:") ? file.path : null);
+    }
+    return {
+      seq: changes.at(-1)?.seq ?? since,
+      more: changes.length >= limit,
+      docs: [...docs].map(([docId, path]) => ({ docId, path })),
+    };
+  }
+
+  /** Paths of every file in the vault, hidden ("i:") files excluded. */
+  protected listFilePaths(): string[] {
+    if (!this.dbExists()) return [];
+    return this.listNoteFiles().map((file) => file.path).filter((path) => !path.startsWith("i:"));
+  }
+
+  /**
+   * A file as text, or null when the vault has no such file. `content` is
+   * null while the file is incomplete: its chunks have not all arrived.
+   */
+  protected async readTextFile(path: string): Promise<{ docId: string; content: string | null; mtime: number | null } | null> {
+    const row = this.dbExists() ? this.findNoteRow(path) : null;
+    if (!row) return null;
+    let content: string | null = null;
+    try {
+      content = await this.fileContentForRow(row);
+    } catch {
+      // Unreadable is treated as incomplete: the caller retries after later changes.
+    }
+    return { docId: row.id, content, mtime: this.noteMtimeForRow(row) };
   }
 
   private async writeNote(body: InternalOp): Promise<Response> {

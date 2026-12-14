@@ -1,6 +1,7 @@
 import { VAULT_REF_HEADER } from "../livesync/http.js";
 import { INTERNAL_SECRET_HEADER } from "../livesync/http.js";
 import { vaultStub } from "../livesync/handler.js";
+import { HOST_OP_PREFIX } from "../durable/livesync-db.js";
 import { hashText } from "../search/chunk-md.js";
 import { vectorSearch, type VectorSearchHit } from "../search/vector-index.js";
 import { defaultFtsCache, ftsSearch, readFtsPhase } from "../search/fts-index.js";
@@ -114,6 +115,11 @@ export interface Vault {
   grep(query: string, limit: number, options?: { folder?: string }): Promise<FullTextSearchResult>;
   dailyNoteSettings(): Promise<DailyNoteSettings | undefined>;
   indexStatus(): Promise<VaultIndexStatus>;
+  /**
+   * Call an op the host added to its vault object by overriding
+   * `LiveSyncVaultDO.handleHostOp`. The library does not know what it does.
+   */
+  hostOp<T>(op: string, payload?: Record<string, unknown>): Promise<T>;
   /** Re-scan every document (e.g. after excluded folders change). */
   reindex(): Promise<void>;
   /** Delete the database and all of its indexes. */
@@ -405,6 +411,10 @@ class VaultClient implements Vault {
 
   indexStatus(): Promise<VaultIndexStatus> {
     return this.internal<VaultIndexStatus>({ op: "indexStatus" });
+  }
+
+  hostOp<T>(op: string, payload: Record<string, unknown> = {}): Promise<T> {
+    return this.internal<T>({ ...payload, op: `${HOST_OP_PREFIX}${op}` });
   }
 
   async reindex(): Promise<void> {

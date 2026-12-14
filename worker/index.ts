@@ -31,11 +31,12 @@ import { listMcpConnections } from "./mcp-connections.js";
 import { loginPage, statusPage } from "./pages.js";
 import { serveVaultMcp, vaultMcpHandler } from "./mcp.js";
 import { handleSiteRequest } from "public-site";
-import { scanCache } from "./public-vault.js";
+import { IndexNotReady, indexedPublicVaults, StaleIndex } from "./public-vault.js";
+import { PublishIndex } from "./publish-index.js";
 
 /** Where the admin sees what the public site would serve (ADR 0006). */
 const PREVIEW_BASE = "/-/preview/";
-const previewScan = scanCache();
+const publicVaultFor = indexedPublicVaults();
 
 /**
  * Everything but the public site lives under the reserved prefix "/-", which
@@ -50,11 +51,35 @@ function isLiveSync(pathname: string): boolean {
 }
 
 export class VaultDO extends LiveSyncVaultDO<Env> {
+  private readonly publishIndex = new PublishIndex(this.ctx.storage.sql, {
+    latestSeq: () => this.latestSeq(),
+    changedDocsAfter: (since, limit) => this.changedDocsAfter(since, limit),
+    listFilePaths: () => this.listFilePaths(),
+    readTextFile: (path) => this.readTextFile(path),
+  });
+
   protected host() {
     return vaultHost(this.env);
   }
   protected bindings() {
     return vaultBindings(this.env);
+  }
+
+  protected override async handleHostOp(op: string, body: Record<string, unknown>): Promise<Response | null> {
+    switch (op) {
+      case "publish.index": {
+        const state = await this.publishIndex.catchUp();
+        const send = state.ready && body.known !== state.stamp;
+        return Response.json(send ? { ...state, notes: this.publishIndex.notes() } : state);
+      }
+      case "publish.read": {
+        const stamp = typeof body.stamp === "string" ? body.stamp : "";
+        const paths = Array.isArray(body.paths) ? body.paths.filter((path): path is string => typeof path === "string").slice(0, 50) : [];
+        return Response.json(await this.publishIndex.read(stamp, paths));
+      }
+      default:
+        return null;
+    }
   }
 }
 
@@ -176,11 +201,24 @@ const appHandler: ExportedHandler<Env> = {
       if (!(await vault.exists())) {
         return new Response("The vault has not been set up yet.", { status: 404, headers: { "Cache-Control": "no-store" } });
       }
-      const { currentSeq } = await vault.indexStatus();
-      return handleSiteRequest(previewScan(currentSeq, vault), url.pathname.slice(PREVIEW_BASE.length), {
-        basePath: PREVIEW_BASE,
-        siteTitle: url.hostname,
-        preview: true,
+      // The vault may change between reading the index and reading a note.
+      // The page is then decided again from the new index, never patched up.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          return await handleSiteRequest(await publicVaultFor(vault), url.pathname.slice(PREVIEW_BASE.length), {
+            basePath: PREVIEW_BASE,
+            siteTitle: url.hostname,
+            preview: true,
+          });
+        } catch (error) {
+          if (error instanceof IndexNotReady) break;
+          if (!(error instanceof StaleIndex)) throw error;
+        }
+      }
+      // Until the index has taken in every change, nothing is served from it (ADR 0009).
+      return new Response("The site index is being updated. Try again in a moment.", {
+        status: 503,
+        headers: { "Retry-After": "2", "Cache-Control": "no-store" },
       });
     }
 
