@@ -5,7 +5,7 @@ describe("extractLinks", () => {
   it("collects links, embeds and tags as written", () => {
     const source = "A [[note|label]], [[garden/visibility#heading]], ![[image.png|300]] and #tag/sub.\n";
     expect(extractLinks(source)).toEqual([
-      { kind: "link", target: "note" },
+      { kind: "link", target: "note", aliased: true },
       { kind: "link", target: "garden/visibility" },
       { kind: "embed", target: "image.png" },
       { kind: "tag", target: "tag/sub" },
@@ -44,5 +44,13 @@ describe("extractLinks", () => {
 
   it("counts a Markdown image from the vault as an embed, and one from elsewhere as nothing", () => {
     expect(extractLinks("![a](img/b%20c.png?x=1) ![e](https://x.test/y.png)\n")).toEqual([{ kind: "embed", target: "img/b c.png" }]);
+  });
+
+  it("marks a link whose target the reader never sees", () => {
+    expect(extractLinks("[[Plan|the plan]] [[Shown|label]] [[Shown]] [[Same|Same]]\n")).toEqual([
+      { kind: "link", target: "Plan", aliased: true },
+      { kind: "link", target: "Shown" },
+      { kind: "link", target: "Same" },
+    ]);
   });
 });

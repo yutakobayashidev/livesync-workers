@@ -32,3 +32,13 @@ export {
   type PublicMediaSet,
   type VaultFile,
 } from "./media.js";
+export {
+  jointId,
+  NO_LINKS,
+  relatedNotes,
+  resolveLinkGraph,
+  type LinkGraph,
+  type LinkJoint,
+  type LinkReference,
+  type RelatedNotes,
+} from "./graph.js";

@@ -1,6 +1,14 @@
 import type { Vault } from "livesync-workers";
 import type { PublicIndex, PublicVault } from "public-site";
-import { mediaTypeOf, NO_MEDIA, resolvePublicMedia, resolvePublicNotes, type MediaReference } from "publish-rules";
+import {
+  mediaTypeOf,
+  NO_MEDIA,
+  resolveLinkGraph,
+  resolvePublicMedia,
+  resolvePublicNotes,
+  type LinkReference,
+  type MediaReference,
+} from "publish-rules";
 import type { IndexedNote, PublishRead, PublishSnapshot } from "./publish-index.js";
 
 type IndexedVault = Pick<Vault, "hostOp" | "listFileStats" | "readFile">;
@@ -41,14 +49,20 @@ async function resolveIndex(notes: IndexedNote[], vault: IndexedVault): Promise<
 
   const updated = new Map<string, number | null>();
   const references: MediaReference[] = [];
-  // A note withheld for a collision publishes nothing, its images included.
+  const links: LinkReference[] = [];
+  // A note withheld for a collision publishes nothing: not its images, not its links.
   for (const note of set.notes.values()) {
     const indexed = byPath.get(note.path)!;
     updated.set(note.key, indexed.mtime);
-    for (const target of indexed.embeds) if (mediaTypeOf(target) !== null) references.push({ from: note.path, target });
+    for (const link of indexed.links) links.push({ from: note.path, target: link.target, hidden: link.hidden });
+    for (const target of indexed.embeds) {
+      if (mediaTypeOf(target) !== null) references.push({ from: note.path, target });
+      // An embedded note is linked to, but the page shows its content, not its name.
+      else links.push({ from: note.path, target, hidden: true });
+    }
   }
   const media = references.length > 0 ? resolvePublicMedia(references, await vault.listFileStats()) : NO_MEDIA;
-  return { set, updated, media };
+  return { set, updated, media, graph: resolveLinkGraph(set, links) };
 }
 
 function publicVault(stamp: string, index: PublicIndex, vault: IndexedVault): PublicVault {

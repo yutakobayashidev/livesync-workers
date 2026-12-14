@@ -1,4 +1,4 @@
-import type { PublicMediaSet, PublicSet } from "publish-rules";
+import type { LinkGraph, PublicMediaSet, PublicSet } from "publish-rules";
 
 /** The public notes as of one moment. */
 export type PublicIndex = {
@@ -7,6 +7,8 @@ export type PublicIndex = {
   updated: ReadonlyMap<string, number | null>;
   /** The files public notes embed. */
   media: PublicMediaSet;
+  /** How the public notes link to each other. */
+  graph: LinkGraph;
 };
 
 /**

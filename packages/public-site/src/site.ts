@@ -4,8 +4,10 @@ import {
   lookupSlug,
   MAX_MEDIA_BYTES,
   mediaTypeOf,
+  relatedNotes,
   slugKey,
   slugOfLinkTarget,
+  type LinkJoint,
   type MediaProblem,
   type PublicNote,
   type PublishProblem,
@@ -30,6 +32,9 @@ const MEDIA = "-/media/";
 
 /** How many notes deep embedded notes are read; the renderer stops at the same depth. */
 const MAX_EMBED_DEPTH = 3;
+
+/** How many notes one list of related notes shows; a hub with more is cut short. */
+const MAX_RELATED = 30;
 
 /**
  * Answer a GET for `path`, the part of the URL after `options.basePath`,
@@ -87,7 +92,41 @@ async function notePage(vault: PublicVault, index: PublicIndex, note: PublicNote
     },
   });
   const title = titleOf(note, readFrontmatter(source), note === index.set.topPage ? options.siteTitle : undefined);
-  return page({ title, body: `<article>\n${body}\n</article>`, status: 200 }, options);
+  return page({ title, body: `<article>\n${body}\n</article>${relatedSection(index, note, options)}`, status: 200 }, options);
+}
+
+/**
+ * The notes around a note: those that link to it, and those that link to
+ * something it links to. Everything here comes from the graph of public
+ * notes, so the list cannot name a private one.
+ */
+function relatedSection(index: PublicIndex, note: PublicNote, options: SiteOptions): string {
+  const related = relatedNotes(index.graph, note.key);
+  const list = (keys: string[]) => {
+    const notes = keys
+      .map((key) => index.set.notes.get(key))
+      .filter((other): other is PublicNote => other !== undefined)
+      .sort((a, b) => (index.updated.get(b.key) ?? -Infinity) - (index.updated.get(a.key) ?? -Infinity) || (a.slug < b.slug ? -1 : 1));
+    const items = notes.slice(0, MAX_RELATED).map((other) => `<li>${noteLink(index, other, options)}</li>`);
+    if (notes.length > MAX_RELATED) items.push(`<li>and ${notes.length - MAX_RELATED} more</li>`);
+    return `<ul class="notes">\n${items.join("\n")}\n</ul>`;
+  };
+  const heading = (via: LinkJoint) => {
+    const joint = via.kind === "note" ? index.set.notes.get(via.key) : undefined;
+    return joint ? noteLink(index, joint, options) : `<span class="wikilink-unresolved">${escapeHtml(displayName(via.kind === "ghost" ? via.name : via.key))}</span>`;
+  };
+
+  const sections: string[] = [];
+  if (related.backlinks.length > 0) sections.push(`<section>\n<h2>Linked from</h2>\n${list(related.backlinks)}\n</section>`);
+  if (related.twoHop.length > 0) {
+    const groups = related.twoHop.map((group) => `<h3>${heading(group.via)}</h3>\n${list(group.notes)}`);
+    sections.push(`<section>\n<h2>Related</h2>\n${groups.join("\n")}\n</section>`);
+  }
+  return sections.length > 0 ? `\n<nav class="related">\n${sections.join("\n")}\n</nav>` : "";
+}
+
+function noteLink(index: PublicIndex, note: PublicNote, options: SiteOptions): string {
+  return `<a href="${escapeHtml(hrefOf(index, note.slug, options))}">${escapeHtml(displayName(note.slug))}</a>`;
 }
 
 /** The public note a link or embed target names, following aliases; null when it names none. */
