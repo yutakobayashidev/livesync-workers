@@ -49,6 +49,15 @@ export function slugOfNote(path: string, frontmatter: Frontmatter): SlugResult {
   return toSlug(declared);
 }
 
+/**
+ * The slug a link target refers to. A target is written as Obsidian writes
+ * it — "note", "garden/note", "garden/note.md" — and the public site has no
+ * directories, so only the file name counts (ADR 0004).
+ */
+export function slugOfLinkTarget(target: string): SlugResult {
+  return toSlug(noteName(target.trim()));
+}
+
 /** Slugs for the `aliases` frontmatter key (a string or a list); unusable entries are dropped. */
 export function aliasSlugs(frontmatter: Frontmatter): string[] {
   const raw = frontmatter.aliases;

@@ -30,6 +30,11 @@ import { clearOidcTransaction, finishAdminOidc, startAdminOidc } from "./admin-o
 import { listMcpConnections } from "./mcp-connections.js";
 import { loginPage, statusPage } from "./pages.js";
 import { serveVaultMcp, vaultMcpHandler } from "./mcp.js";
+import { handleSiteRequest } from "public-site";
+import { scanningPublicVault } from "./public-vault.js";
+
+/** Where the admin sees what the public site would serve (ADR 0006). */
+const PREVIEW_BASE = "/-/preview/";
 
 export class VaultDO extends LiveSyncVaultDO<Env> {
   protected host() {
@@ -132,6 +137,32 @@ const appHandler: ExportedHandler<Env> = {
       const vault = vaultFor(env);
       const exists = await vault.exists();
       return Response.json({ exists, index: exists ? await vault.indexStatus() : null });
+    }
+
+    // The public site, shown to the admin only. Nothing here is reachable
+    // anonymously, so reading the whole vault per request is affordable.
+    if (url.pathname === "/-/preview" || url.pathname.startsWith(PREVIEW_BASE)) {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
+      }
+      if (!(await isAdmin(request, env))) {
+        return new Response(null, {
+          status: 302,
+          headers: { Location: `/login?next=${encodeURIComponent(url.pathname)}`, "Cache-Control": "no-store" },
+        });
+      }
+      if (url.pathname === "/-/preview") {
+        return new Response(null, { status: 302, headers: { Location: PREVIEW_BASE, "Cache-Control": "no-store" } });
+      }
+      const vault = vaultFor(env);
+      if (!(await vault.exists())) {
+        return new Response("The vault has not been set up yet.", { status: 404, headers: { "Cache-Control": "no-store" } });
+      }
+      return handleSiteRequest(scanningPublicVault(vault), url.pathname.slice(PREVIEW_BASE.length), {
+        basePath: PREVIEW_BASE,
+        siteTitle: url.hostname,
+        preview: true,
+      });
     }
 
     return new Response("Not Found", { status: 404 });
