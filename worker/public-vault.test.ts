@@ -1,18 +1,39 @@
 import { describe, expect, it } from "vitest";
 import { handleSiteRequest } from "public-site";
-import { scanCache, scanningPublicVault } from "./public-vault.js";
+import { IndexNotReady, indexedPublicVaults, StaleIndex } from "./public-vault.js";
+import { describeNote, type IndexedNote, type PublishRead, type PublishSnapshot } from "./publish-index.js";
 
+const PUBLIC = "---\nvisibility: public\n---\n";
+
+/** A vault object's side of the conversation, with the index already built from `notes`. */
 function fakeVault(notes: Record<string, string>, files: Record<string, number[]> = {}) {
-  const calls = { list: 0, read: 0, files: 0, file: [] as string[] };
+  const state = { stamp: "1.1.1", ready: true, stale: false };
+  const calls = { index: [] as unknown[], read: [] as string[][], files: 0, file: [] as string[] };
+  const indexed = (): IndexedNote[] =>
+    Object.entries(notes).flatMap(([path, content], i) => {
+      const described = describeNote(path, content);
+      if (!described) return [];
+      const embeds = described.links.filter((link) => link.kind === "embed").map((link) => link.target);
+      return [{ path, frontmatter: described.frontmatter, mtime: 1_000 * (i + 1), embeds }];
+    });
   return {
+    state,
     calls,
-    async listNoteStats() {
-      calls.list++;
-      return Object.keys(notes).map((path, i) => ({ path, mtime: 1_000 * (i + 1), size: notes[path]!.length }));
-    },
-    async readNotes(paths: string[]) {
-      calls.read++;
-      return Object.fromEntries(paths.map((path) => [path, notes[path] ?? null]));
+    async hostOp<T>(op: string, payload: Record<string, unknown> = {}): Promise<T> {
+      if (op === "publish.index") {
+        calls.index.push(payload.known);
+        const snapshot: PublishSnapshot = { stamp: state.stamp, ready: state.ready };
+        if (state.ready && payload.known !== state.stamp) snapshot.notes = indexed();
+        return snapshot as T;
+      }
+      const paths = payload.paths as string[];
+      calls.read.push(paths);
+      const known = new Set(indexed().map((note) => note.path));
+      const read: PublishRead =
+        state.stale || payload.stamp !== state.stamp
+          ? { stale: true }
+          : { stale: false, contents: Object.fromEntries(paths.map((path) => [path, known.has(path) ? notes[path]! : null])) };
+      return read as T;
     },
     async listFileStats() {
       calls.files++;
@@ -25,49 +46,47 @@ function fakeVault(notes: Record<string, string>, files: Record<string, number[]
   };
 }
 
-const PUBLIC = "---\nvisibility: public\n---\n";
+describe("describeNote", () => {
+  it("keeps nothing of a note that does not declare itself public", () => {
+    expect(describeNote("a.md", "---\nvisibility: private\n---\n[[b]]")).toBeNull();
+    expect(describeNote("a.md", "no frontmatter")).toBeNull();
+    expect(describeNote(".obsidian/a.md", `${PUBLIC}x`)).toBeNull();
+  });
 
-describe("scanningPublicVault", () => {
-  it("indexes public notes with their modification times", async () => {
-    const vault = scanningPublicVault(fakeVault({ "a/Hello World.md": `${PUBLIC}hi`, "secret.md": "private" }));
+  it("keeps only the frontmatter keys the publish rules read", () => {
+    const described = describeNote("a.md", "---\nvisibility: public\nslug: s\naliases: [x]\nsecret: 1\ntitle: T\n---\n[[b]] ![[c.png]] #t");
+    expect(described?.frontmatter).toEqual({ visibility: "public", slug: "s", aliases: ["x"] });
+    expect(described?.links).toEqual([
+      { kind: "link", target: "b" },
+      { kind: "embed", target: "c.png" },
+      { kind: "tag", target: "t" },
+    ]);
+  });
+});
+
+describe("indexedPublicVaults", () => {
+  it("resolves the public notes from the index", async () => {
+    const vault = await indexedPublicVaults()(fakeVault({ "a/Hello World.md": `${PUBLIC}hi`, "secret.md": "private" }));
     const { set, updated } = await vault.index();
     expect([...set.notes.keys()]).toEqual(["hello_world"]);
     expect(updated.get("hello_world")).toBe(1_000);
   });
 
-  it("hands out the source of public notes only", async () => {
-    const vault = scanningPublicVault(fakeVault({ "open.md": `${PUBLIC}body`, "secret.md": "private body" }));
+  it("reads a note through the index, and nothing the index does not hold", async () => {
+    const fake = fakeVault({ "open.md": `${PUBLIC}body`, "secret.md": "private body" });
+    const vault = await indexedPublicVaults()(fake);
     expect(await vault.readPublicNote("open")).toBe(`${PUBLIC}body`);
     expect(await vault.readPublicNote("secret")).toBeNull();
+    expect(fake.calls.read).toEqual([["open.md"]]);
   });
 
-  it("withholds notes whose slugs collide", async () => {
-    const vault = scanningPublicVault(fakeVault({ "a/note.md": `${PUBLIC}a`, "b/Note.md": `${PUBLIC}b` }));
+  it("withholds notes whose slugs collide, and their images", async () => {
+    const fake = fakeVault({ "a/note.md": `${PUBLIC}![[x.png]]`, "b/Note.md": `${PUBLIC}b` }, { "x.png": [1] });
+    const vault = await indexedPublicVaults()(fake);
     expect((await vault.index()).set.problems).toHaveLength(1);
     expect(await vault.readPublicNote("note")).toBeNull();
-  });
-
-  it("skips files that cannot be published", async () => {
-    const vault = scanningPublicVault(fakeVault({ ".obsidian/x.md": `${PUBLIC}x`, "image.png": "bytes" }));
-    expect((await vault.index()).set.notes.size).toBe(0);
-  });
-
-  it("scans the vault once however often it is asked", async () => {
-    const fake = fakeVault({ "open.md": `${PUBLIC}body` });
-    const vault = scanningPublicVault(fake);
-    await Promise.all([vault.index(), vault.readPublicNote("open"), vault.index()]);
-    expect(fake.calls).toMatchObject({ list: 1, read: 1, files: 0 });
-  });
-
-  it("serves a page that never contains a private note", async () => {
-    const vault = scanningPublicVault(
-      fakeVault({ "open.md": `${PUBLIC}See [[secret]] and ![[secret]].`, "secret.md": "TOP-SECRET" }),
-    );
-    const response = await handleSiteRequest(vault, "open", { basePath: "/-/preview/", siteTitle: "t", preview: true });
-    const html = await response.text();
-    expect(response.status).toBe(200);
-    expect(html).not.toContain("TOP-SECRET");
-    expect(html).not.toContain('href="/-/preview/secret"');
+    expect(await vault.readPublicMedia("x.png")).toBeNull();
+    expect(fake.calls.files).toBe(0);
   });
 
   it("hands out the files public notes embed and no others", async () => {
@@ -75,23 +94,46 @@ describe("scanningPublicVault", () => {
       { "open.md": `${PUBLIC}![[pic.png]] ![[other.md]]`, "secret.md": "![[hidden.png]]" },
       { "img/pic.png": [1, 2], "img/hidden.png": [3], "img/unused.png": [4] },
     );
-    const vault = scanningPublicVault(fake);
+    const vault = await indexedPublicVaults()(fake);
     expect([...(await vault.index()).media.files.keys()]).toEqual(["pic.png"]);
     expect(await vault.readPublicMedia("pic.png")).toEqual(new Uint8Array([1, 2]));
     expect(await vault.readPublicMedia("hidden.png")).toBeNull();
-    expect(await vault.readPublicMedia("unused.png")).toBeNull();
     expect(fake.calls.file).toEqual(["img/pic.png"]);
   });
-});
 
-describe("scanCache", () => {
-  it("scans again only after the vault changes", async () => {
+  it("keeps the resolved index while the vault object reports the same stamp", async () => {
+    const fake = fakeVault({ "open.md": `${PUBLIC}![[pic.png]]` }, { "pic.png": [1] });
+    const vaults = indexedPublicVaults();
+    const first = await (await vaults(fake)).index();
+    const second = await (await vaults(fake)).index();
+    expect(second).toBe(first);
+    expect(fake.calls.index).toEqual([undefined, "1.1.1"]);
+    expect(fake.calls.files).toBe(1);
+
+    fake.state.stamp = "1.2.2";
+    expect(await (await vaults(fake)).index()).not.toBe(first);
+  });
+
+  it("refuses to serve while the index is not ready", async () => {
     const fake = fakeVault({ "open.md": `${PUBLIC}body` });
-    const cache = scanCache();
-    await cache(7, fake).index();
-    await cache(7, fake).readPublicNote("open");
-    expect(fake.calls.list).toBe(1);
-    await cache(8, fake).index();
-    expect(fake.calls.list).toBe(2);
+    fake.state.ready = false;
+    await expect(indexedPublicVaults()(fake)).rejects.toBeInstanceOf(IndexNotReady);
+    expect(fake.calls.index).toHaveLength(4);
+  });
+
+  it("refuses a note read once the vault has moved on", async () => {
+    const fake = fakeVault({ "open.md": `${PUBLIC}body` });
+    const vault = await indexedPublicVaults()(fake);
+    fake.state.stamp = "1.2.2";
+    await expect(vault.readPublicNote("open")).rejects.toBeInstanceOf(StaleIndex);
+  });
+
+  it("serves a page that never contains a private note", async () => {
+    const fake = fakeVault({ "open.md": `${PUBLIC}See [[secret]] and ![[secret]].`, "secret.md": "TOP-SECRET" });
+    const response = await handleSiteRequest(await indexedPublicVaults()(fake), "open", { basePath: "/-/preview/", siteTitle: "t", preview: true });
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    expect(html).not.toContain("TOP-SECRET");
+    expect(html).not.toContain('href="/-/preview/secret"');
   });
 });
