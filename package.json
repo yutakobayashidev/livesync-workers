@@ -13,8 +13,8 @@
     "deploy": "wrangler deploy",
     "dev": "npm run build && wrangler dev",
     "setup": "node scripts/setup.mjs",
-    "typecheck": "npm run typecheck -w livesync-workers && npm run typecheck -w publish-rules && npm run typecheck -w obsidian-markdown && tsc -p tsconfig.json --noEmit",
-    "test": "npm test -w livesync-workers && npm test -w publish-rules && npm test -w obsidian-markdown && vitest run",
+    "typecheck": "npm run typecheck -w livesync-workers && npm run typecheck -w publish-rules && npm run typecheck -w obsidian-markdown && npm run typecheck -w public-site && tsc -p tsconfig.json --noEmit",
+    "test": "npm test -w livesync-workers && npm test -w publish-rules && npm test -w obsidian-markdown && npm test -w public-site && vitest run",
     "cf-typegen": "wrangler types",
     "test:workers": "vitest run -c vitest.workers.config.ts --maxWorkers=1 --testTimeout=60000",
     "typecheck:workers": "tsc -p tsconfig.workers.json --noEmit",
@@ -30,7 +30,10 @@
     "agents": "0.30.1",
     "ai": "7.0.154",
     "livesync-workers": "*",
+    "obsidian-markdown": "*",
     "openid-client": "6.9.1",
+    "public-site": "*",
+    "publish-rules": "*",
     "zod": "4.6.7"
   },
   "devDependencies": {

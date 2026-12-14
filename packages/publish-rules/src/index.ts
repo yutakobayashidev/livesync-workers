@@ -3,6 +3,7 @@ export {
   aliasSlugs,
   noteName,
   slugKey,
+  slugOfLinkTarget,
   slugOfNote,
   toSlug,
   type SlugRejection,

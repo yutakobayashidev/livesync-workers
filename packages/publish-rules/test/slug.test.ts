@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aliasSlugs, noteName, slugKey, slugOfNote, toSlug } from "../src/index.js";
+import { aliasSlugs, noteName, slugKey, slugOfLinkTarget, slugOfNote, toSlug } from "../src/index.js";
 
 describe("toSlug", () => {
   it("replaces whitespace with underscores and keeps case", () => {
@@ -60,5 +60,15 @@ describe("aliasSlugs", () => {
     expect(aliasSlugs({ aliases: ["Old Name", "a/b", 3, ""] })).toEqual(["Old_Name"]);
     expect(aliasSlugs({ aliases: "Old Name" })).toEqual(["Old_Name"]);
     expect(aliasSlugs({})).toEqual([]);
+  });
+});
+
+describe("slugOfLinkTarget", () => {
+  it.each(["visibility", "garden/visibility", "garden/visibility.md", " visibility "])("reads %j as visibility", (target) => {
+    expect(slugOfLinkTarget(target)).toEqual({ ok: true, slug: "visibility" });
+  });
+
+  it("rejects a target with no name", () => {
+    expect(slugOfLinkTarget("garden/")).toEqual({ ok: false, reason: "empty" });
   });
 });
