@@ -65,7 +65,7 @@ async function client(name, vaultId) {
   await invoke(['init-settings', '--force', settings]);
   const data = JSON.parse(await readFile(settings, 'utf8'));
   Object.assign(data, {
-    couchDB_URI: `${backend.origin}/livesync`,
+    couchDB_URI: `${backend.origin}/-/livesync`,
     couchDB_USER: vaultId,
     couchDB_PASSWORD: backend.password,
     couchDB_DBNAME: `vault-${vaultId}`,

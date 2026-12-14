@@ -27,7 +27,8 @@ export function serveVaultMcp(
       { vault: async () => vaultFor(env), hasScope: (scope) => scopes.includes(scope) },
     );
     return server;
-  }, { allowedOriginHostnames: [new URL(request.url).hostname] });
+    // The caller has already matched the path; the handler's own default is "/mcp".
+  }, { route: new URL(request.url).pathname, allowedOriginHostnames: [new URL(request.url).hostname] });
   return handler(request, env, ctx);
 }
 

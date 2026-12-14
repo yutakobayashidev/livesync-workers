@@ -36,6 +36,12 @@ export type VaultOAuthOptions<Env> = {
    * Set it only when clients reach the endpoint under one fixed URL.
    */
   resource?: string;
+  /**
+   * Path prefix for the OAuth endpoints, e.g. "/-" to serve "/-/authorize",
+   * "/-/token" and "/-/register". Default "", which serves them at the root.
+   * The metadata documents under "/.well-known/" do not move.
+   */
+  endpointPrefix?: string;
   /** Handler for `apiRoute`, e.g. `MyMcp.serve("/mcp")`. Receives `ctx.props`. */
   apiHandler: ExportedHandler<Env>;
   /** Everything else (your app). */
@@ -155,7 +161,7 @@ function consentHandler<Env>(options: VaultOAuthOptions<Env>): ExportedHandler<E
   return {
     async fetch(request, env, ctx) {
       const url = new URL(request.url);
-      if (url.pathname !== "/authorize") {
+      if (url.pathname !== `${options.endpointPrefix ?? ""}/authorize`) {
         return options.defaultHandler.fetch!(request, env, ctx);
       }
       const providerEnv = env as unknown as ProviderEnv;
@@ -257,7 +263,7 @@ function consentHandler<Env>(options: VaultOAuthOptions<Env>): ExportedHandler<E
         );
         response.headers.append(
           "Set-Cookie",
-          `${CSRF_COOKIE}=${encodeURIComponent(nonce)}; Path=/authorize; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+          `${CSRF_COOKIE}=${encodeURIComponent(nonce)}; Path=${options.endpointPrefix ?? ""}/authorize; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
         );
         return response;
       }
@@ -299,7 +305,7 @@ function consentHandler<Env>(options: VaultOAuthOptions<Env>): ExportedHandler<E
       });
       const response = Response.redirect(redirectTo, 302);
       const headers = new Headers(response.headers);
-      headers.append("Set-Cookie", `${CSRF_COOKIE}=; Path=/authorize; Max-Age=0`);
+      headers.append("Set-Cookie", `${CSRF_COOKIE}=; Path=${options.endpointPrefix ?? ""}/authorize; Max-Age=0`);
       return new Response(null, { status: 302, headers });
     },
   };
@@ -313,15 +319,16 @@ function consentHandler<Env>(options: VaultOAuthOptions<Env>): ExportedHandler<E
  */
 export function createVaultOAuthProvider<Env>(options: VaultOAuthOptions<Env>) {
   const apiRoute = options.apiRoute ?? "/mcp";
+  const endpoints = ["/authorize", "/token", "/register"].map((path) => `${options.endpointPrefix ?? ""}${path}`);
   const scopesSupported = options.scopes.map((s) => s.name);
   const build = (resource: string) =>
     new OAuthProvider({
       apiRoute,
       apiHandler: options.apiHandler as never,
       defaultHandler: consentHandler(options) as never,
-      authorizeEndpoint: "/authorize",
-      tokenEndpoint: "/token",
-      clientRegistrationEndpoint: "/register",
+      authorizeEndpoint: endpoints[0]!,
+      tokenEndpoint: endpoints[1]!,
+      clientRegistrationEndpoint: endpoints[2]!,
       scopesSupported,
       accessTokenTTL: options.accessTokenTTL ?? 60 * 60,
       refreshTokenTTL:
@@ -362,7 +369,7 @@ export function createVaultOAuthProvider<Env>(options: VaultOAuthOptions<Env>) {
           url.protocol = "https:";
           return Response.redirect(url.toString(), 301);
         }
-        if (["/authorize", "/register", "/token"].includes(url.pathname) && request.body) {
+        if (endpoints.includes(url.pathname) && request.body) {
           request = new Request(request, { body: await readBoundedText(request, 64 * 1024) });
         }
         return await providerFor(request).fetch(request, env as never, ctx);

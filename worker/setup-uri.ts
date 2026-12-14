@@ -14,11 +14,11 @@
  *
  * It runs in the admin's browser rather than in the Worker because Workers cap
  * PBKDF2 iterations below what the plugin uses. The Worker only hands the
- * connection details to the page (see /api/setup-config).
+ * connection details to the page (see /-/api/setup-config).
  */
 
 export type SetupConfig = {
-  /** CouchDB-compatible endpoint, e.g. https://x.workers.dev/livesync */
+  /** CouchDB-compatible endpoint, e.g. https://x.workers.dev/-/livesync */
   uri: string;
   username: string;
   password: string;
@@ -172,7 +172,7 @@ export const SETUP_URI_CLIENT_SCRIPT = String.raw`
     const label = button.textContent;
     button.textContent = "Generating…";
     try {
-      const res = await fetch("/api/setup-config", { credentials: "same-origin" });
+      const res = await fetch("/-/api/setup-config", { credentials: "same-origin" });
       if (!res.ok) throw new Error("Could not load connection details (HTTP " + res.status + "). Sign in again and retry.");
       const config = await res.json();
       const passphrase = randomPassphrase();

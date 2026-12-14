@@ -38,7 +38,7 @@ function testEnv(withLimiter = true) {
   } as unknown as Env;
 }
 
-const from = (ip: string) => new Request("https://worker/livesync/vault", { headers: { "CF-Connecting-IP": ip } });
+const from = (ip: string) => new Request("https://worker/-/livesync/vault", { headers: { "CF-Connecting-IP": ip } });
 
 beforeEach(() => resetLockCache());
 

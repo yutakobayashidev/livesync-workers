@@ -62,7 +62,7 @@ async function startClient(vaultId, reuse) {
   const vault =
     reuse?.vault ?? (await createTemporaryVault({ prefix: 'workers-obsidian-e2e-', pluginIds: ['obsidian-livesync'] }));
   const data = {
-    couchDB_URI: `${backend.origin}/livesync`,
+    couchDB_URI: `${backend.origin}/-/livesync`,
     couchDB_USER: vaultId,
     couchDB_PASSWORD: backend.password,
     couchDB_DBNAME: `vault-${vaultId}`,

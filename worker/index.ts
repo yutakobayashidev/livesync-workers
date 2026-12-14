@@ -37,6 +37,18 @@ import { scanCache } from "./public-vault.js";
 const PREVIEW_BASE = "/-/preview/";
 const previewScan = scanCache();
 
+/**
+ * Everything but the public site lives under the reserved prefix "/-", which
+ * no note's slug can take (ADR 0004, ADR 0006).
+ */
+const RESERVED = "/-";
+const LIVESYNC_PREFIX = `${RESERVED}/livesync`;
+const MCP_ROUTE = `${RESERVED}/mcp`;
+
+function isLiveSync(pathname: string): boolean {
+  return pathname === LIVESYNC_PREFIX || pathname.startsWith(`${LIVESYNC_PREFIX}/`);
+}
+
 export class VaultDO extends LiveSyncVaultDO<Env> {
   protected host() {
     return vaultHost(this.env);
@@ -49,12 +61,17 @@ export class VaultDO extends LiveSyncVaultDO<Env> {
 const appHandler: ExportedHandler<Env> = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const path = url.pathname;
 
-    if (url.pathname === "/livesync" || url.pathname.startsWith("/livesync/")) {
-      return handleLiveSyncRequest(request, { host: vaultHost(env, request), bindings: vaultBindings(env) });
+    if (isLiveSync(path)) {
+      return handleLiveSyncRequest(request, {
+        host: vaultHost(env, request),
+        bindings: vaultBindings(env),
+        prefix: LIVESYNC_PREFIX,
+      });
     }
 
-    if (url.pathname === "/login") {
+    if (path === "/-/login") {
       if (adminOidcEnabled(env)) {
         return request.method === "GET"
           ? startAdminOidc(request, env)
@@ -79,14 +96,14 @@ const appHandler: ExportedHandler<Env> = {
       return new Response("Method not allowed", { status: 405 });
     }
 
-    if (url.pathname === "/login/callback" && adminOidcEnabled(env)) {
+    if (path === "/-/login/callback" && adminOidcEnabled(env)) {
       return request.method === "GET"
         ? finishAdminOidc(request, env)
         : new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
     }
 
-    if (url.pathname === "/logout" && request.method === "POST") {
-      const headers = new Headers({ Location: "/", "Set-Cookie": clearSessionCookie });
+    if (path === "/-/logout" && request.method === "POST") {
+      const headers = new Headers({ Location: "/-/", "Set-Cookie": clearSessionCookie });
       if (adminOidcEnabled(env)) headers.append("Set-Cookie", clearOidcTransaction);
       return new Response(null, {
         status: 303,
@@ -94,7 +111,7 @@ const appHandler: ExportedHandler<Env> = {
       });
     }
 
-    if (url.pathname === "/" && request.method === "GET") {
+    if (url.pathname === "/-/" && request.method === "GET") {
       const admin = await isAdmin(request, env);
       const configured = {
         livesync: !!secretValue(env, "LIVESYNC_PASSWORD"),
@@ -122,10 +139,10 @@ const appHandler: ExportedHandler<Env> = {
     }
 
     // Connection details for the browser-side Setup URI generator (admin only).
-    if (url.pathname === "/api/setup-config" && request.method === "GET") {
+    if (path === "/-/api/setup-config" && request.method === "GET") {
       if (!(await isAdmin(request, env))) return new Response("Unauthorized", { status: 401 });
       const config: SetupConfig = {
-        uri: `${url.origin}/livesync`,
+        uri: `${url.origin}/-/livesync`,
         username: liveSyncUsername(env),
         password: requireSecret(env, "LIVESYNC_PASSWORD"),
         database: vaultRef(env).databaseName,
@@ -133,7 +150,7 @@ const appHandler: ExportedHandler<Env> = {
       return Response.json(config, { headers: { "Cache-Control": "no-store" } });
     }
 
-    if (url.pathname === "/api/status" && request.method === "GET") {
+    if (path === "/-/api/status" && request.method === "GET") {
       if (!(await isAdmin(request, env))) return new Response("Unauthorized", { status: 401 });
       const vault = vaultFor(env);
       const exists = await vault.exists();
@@ -149,7 +166,7 @@ const appHandler: ExportedHandler<Env> = {
       if (!(await isAdmin(request, env))) {
         return new Response(null, {
           status: 302,
-          headers: { Location: `/login?next=${encodeURIComponent(url.pathname)}`, "Cache-Control": "no-store" },
+          headers: { Location: `/-/login?next=${encodeURIComponent(url.pathname)}`, "Cache-Control": "no-store" },
         });
       }
       if (url.pathname === "/-/preview") {
@@ -172,12 +189,14 @@ const appHandler: ExportedHandler<Env> = {
 };
 
 const oauthProvider = createVaultOAuthProvider<Env>({
+  apiRoute: MCP_ROUTE,
+  endpointPrefix: RESERVED,
   apiHandler: vaultMcpHandler,
   defaultHandler: appHandler,
   authenticate: async (request, env) =>
     (await isAdmin(request, env)) ? { id: "admin", label: "admin" } : null,
   loginRedirect: (request, _env, next) =>
-    Response.redirect(`${new URL(request.url).origin}/login?next=${encodeURIComponent(next)}`, 302),
+    Response.redirect(`${new URL(request.url).origin}/-/login?next=${encodeURIComponent(next)}`, 302),
   scopes: VAULT_SCOPES.map((name) => ({
     name,
     description: VAULT_SCOPE_DESCRIPTIONS[name],
@@ -194,11 +213,11 @@ export default {
   async fetch(request, env, ctx) {
     try {
       const url = new URL(request.url);
-      if (request.body && url.pathname !== "/livesync" && !url.pathname.startsWith("/livesync/")) {
+      if (request.body && !isLiveSync(url.pathname)) {
         request = new Request(request, { body: await readBoundedText(request) });
       }
       // Static bearer token bypasses OAuth for clients that cannot do it.
-      if (url.pathname === "/mcp" && checkStaticToken(env, request)) {
+      if (url.pathname === MCP_ROUTE && checkStaticToken(env, request)) {
         return await serveVaultMcp(request, env, ctx, staticTokenScopes(env));
       }
       return await oauthProvider.fetch(

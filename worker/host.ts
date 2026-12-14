@@ -74,7 +74,7 @@ export function vaultHost(env: Env, request?: Request): VaultHost {
     internalSecret: requireSecret(env, "SESSION_SECRET"),
     // Library default: the Obsidian app origins plus this Worker's own origin.
     // Echoing any Origin with credentials would let a page on another site read
-    // the vault with Basic credentials the browser has cached for /livesync.
+    // the vault with Basic credentials the browser has cached for /-/livesync.
     serverName: "livesync-workers",
   };
 }

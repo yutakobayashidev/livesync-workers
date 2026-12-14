@@ -6,7 +6,7 @@ import { oauthToken } from "./oauth.js";
 const origin = "https://vault.invalid";
 
 async function adminCookie() {
-  const login = await SELF.fetch(`${origin}/login`, {
+  const login = await SELF.fetch(`${origin}/-/login`, {
     method: "POST", redirect: "manual", body: new URLSearchParams({ password: "integration-admin-password" }),
   });
   expect(login.status).toBe(303);
@@ -17,7 +17,7 @@ it("sends an anonymous visitor to the login page", async () => {
   for (const path of ["/-/preview", "/-/preview/", "/-/preview/anything"]) {
     const response = await SELF.fetch(`${origin}${path}`, { redirect: "manual" });
     expect(response.status, path).toBe(302);
-    expect(response.headers.get("Location")).toBe(`/login?next=${encodeURIComponent(path)}`);
+    expect(response.headers.get("Location")).toBe(`/-/login?next=${encodeURIComponent(path)}`);
   }
 });
 
@@ -29,12 +29,12 @@ it("accepts only reads", async () => {
 it("shows the admin the public notes and nothing else", async () => {
   const cookie = await adminCookie();
   const basic = { Authorization: `Basic ${btoa("obsidian:integration-livesync-password")}` };
-  expect((await SELF.fetch(`${origin}/livesync/vault`, { method: "PUT", headers: basic })).status).toBeLessThan(500);
+  expect((await SELF.fetch(`${origin}/-/livesync/vault`, { method: "PUT", headers: basic })).status).toBeLessThan(500);
 
   const token = await oauthToken();
   const client = new Client({ name: "preview", version: "1" });
   await client.connect(
-    new StreamableHTTPClientTransport(new URL("/mcp", origin), {
+    new StreamableHTTPClientTransport(new URL("/-/mcp", origin), {
       requestInit: { headers: { Authorization: `Bearer ${token}` } },
       fetch: (input, init) => SELF.fetch(new Request(input, init)),
     }),

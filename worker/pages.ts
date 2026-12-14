@@ -15,7 +15,7 @@ export function loginPage(next: string, error?: string): Response {
     `${TITLE} — Sign in`,
     `<div class="card"><h1>Sign in</h1><p class="muted">Enter the admin password (the <code>ADMIN_PASSWORD</code> secret).</p>${
       error ? `<p style="color:#b91c1c">${escapeHtml(error)}</p>` : ""
-    }<form method="post" action="/login"><input type="hidden" name="next" value="${escapeHtml(
+    }<form method="post" action="/-/login"><input type="hidden" name="next" value="${escapeHtml(
       next,
     )}"><label for="password">Password</label><input id="password" type="password" name="password" autofocus required><p><button type="submit">Sign in</button></p></form></div>`,
     error ? 401 : 200,
@@ -75,15 +75,15 @@ export function statusPage(env: Env, data: StatusPageData): Response {
     }${data.mcpConnections?.some((connection) => connection.expiresAt) ? '<p class="muted">Connections with an expiry become indefinite when you reconnect from the app.</p>' : ''}</div>`
     : "";
   const adminBlock = data.admin
-    ? `<p class="muted">Signed in as admin · <form method="post" action="/logout" style="display:inline"><button type="submit" style="background:#6b7280;padding:4px 12px">Sign out</button></form></p>`
-    : `<p><a class="button" href="/login?next=%2F">Sign in as admin</a> <span class="muted">to see the username and index status.</span></p>`;
+    ? `<p class="muted">Signed in as admin · <form method="post" action="/-/logout" style="display:inline"><button type="submit" style="background:#6b7280;padding:4px 12px">Sign out</button></form></p>`
+    : `<p><a class="button" href="/-/login">Sign in as admin</a> <span class="muted">to see the username and index status.</span></p>`;
 
   return htmlPage(
     TITLE,
     `<h1>${TITLE}</h1><p>A <a href="https://github.com/vrtmrz/obsidian-livesync">Self-hosted LiveSync</a>-compatible backend with search and MCP, running on Cloudflare Workers.</p>${warn}
 <div class="card"><h2>Obsidian → Self-hosted LiveSync</h2><table>
 <tr><th>Remote Type</th><td>CouchDB</td></tr>
-<tr><th>URI</th><td><code>${escapeHtml(data.origin)}/livesync</code></td></tr>
+<tr><th>URI</th><td><code>${escapeHtml(data.origin)}/-/livesync</code></td></tr>
 <tr><th>Database name</th><td><code>${escapeHtml(ref.databaseName)}</code></td></tr>
 <tr><th>Username</th><td>${data.username ? `<code>${escapeHtml(data.username)}</code>` : '<span class="muted">(sign in to view)</span>'}</td></tr>
 <tr><th>Password</th><td><span class="muted">the <code>LIVESYNC_PASSWORD</code> secret</span></td></tr>
@@ -91,7 +91,7 @@ export function statusPage(env: Env, data: StatusPageData): Response {
 </table></div>
 ${setupUriCard}
 <div class="card"><h2>MCP</h2><table>
-<tr><th>Endpoint</th><td><code>${escapeHtml(data.origin)}/mcp</code></td></tr>
+<tr><th>Endpoint</th><td><code>${escapeHtml(data.origin)}/-/mcp</code></td></tr>
 <tr><th>Auth</th><td>OAuth (sign in with the admin password when the client asks)${env.MCP_STATIC_TOKEN ? ", or <code>Authorization: Bearer &lt;MCP_STATIC_TOKEN&gt;</code> (read-only unless <code>MCP_STATIC_TOKEN_SCOPES</code> adds more)" : ""}</td></tr>
 <tr><th>Tools</th><td>${VAULT_TOOL_NAMES.join(", ")}</td></tr>
 </table></div>
