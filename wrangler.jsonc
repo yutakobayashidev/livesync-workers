@@ -12,6 +12,9 @@
     "LIVESYNC_DATABASE": "vault",
     // Username the LiveSync plugin logs in with (the password is the LIVESYNC_PASSWORD secret).
     "LIVESYNC_USERNAME": "obsidian",
+    // Where the identity provider sends the admin back after sign-in. Not a secret, and it
+    // must change together with the routes in worker/index.ts, so it lives here.
+    "ADMIN_OIDC_CALLBACK_URL": "https://livesync-workers.yutakobayashi.workers.dev/-/login/callback",
     // Optional variables are left out because every entry here becomes a required
     // field in the Deploy to Cloudflare form. Add them in the dashboard (or here) if needed:
     //   VAULT_EXCLUDED_FOLDERS: comma-separated vault folders to leave out of search indexes.
